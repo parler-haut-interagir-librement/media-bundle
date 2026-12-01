@@ -21,13 +21,17 @@ return [
         'excludePaths' => ['tests/Fuzz/*'],
         // La dette de phil/dev-tools v2 : ce que ses règles relèvent et qui reste à corriger.
         'ignoreErrors' => [
-            // `VipsImageProcessor::find()` reads the process's `PATH` when none is given: the test puts its stand-in
-            // directory there for one call and gives `PATH` back in a `finally`.
+            // Sans gestionnaire d'entités, l'extension Doctrine de PHPStan ne passe pas par le mapper de types par
+            // propriété : une colonne sans type lui semble une chaîne.
             [
-                'identifier' => 'disallowed.function',
-                'message' => '#^Calling putenv\\(\\) is forbidden#',
-                'path' => 'tests/Unit/Infrastructure/VipsImageProcessorTest.php',
+                'identifier' => 'doctrine.columnType',
+                'path' => 'tests/Unit/Fixtures/Entity/Dated.php',
                 'count' => 2,
+            ],
+            [
+                'identifier' => 'doctrine.columnType',
+                'path' => 'tests/Unit/Fixtures/Entity/Post.php',
+                'count' => 4,
             ],
             // à corriger : API interne de EasyCorp à remplacer par une API publique.
             [
@@ -75,6 +79,8 @@ return [
             // short stays mutated.
             'DecrementInteger' => [
                 'ignoreSourceCodeByRegex' => [
+                    // The page query: `max(1, …)` brings a page below the first back to it, so a default of 0 or of 1 reads the same page.
+                    '.*public function __construct\\(int \\$page = 1\\).*',
                     '\\$(width|height) = max\\(1, images[xy]\\(\\$source\\)\\);',
                     'imagefilledrectangle\\(\\$target, 0, 0, \\$step->canvasWidth - 1, \\$step->canvasHeight - 1, .*',
                     // `VipsImageProcessor`: the random part only makes the working directory's name unguessable; seven
