@@ -1,8 +1,52 @@
 # Changelog
 
+[Français](CHANGELOG.fr.md)
+
 All notable changes to `phil/media-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
+
+## 0.4.0-alpha - 2026-12-08
+
+### Added
+
+- The `phil-media://default` provider of `symfony/ux-image` 3.8, experimental, wired when the package is installed:
+  `ux_picture()`, `ux_image()`, `ux_image_url()` and the `<twig:ux:image>` and `<twig:ux:picture>` components render
+  the formats of the library at their signed URLs, which expire with `url_ttl`. A width asked for is brought to the
+  narrowest declared width at or above it, or to the format itself, never to a size the page chooses; the format alone
+  decides the height, the crop and the quality; each of WebP, AVIF, JPEG and PNG has its own URL. A source that is not
+  one of `media_source()`, or a format that is not declared, throws the `InvalidArgumentException` of Symfony UX Image.
+- `media_source(media, format)` in Twig: `{id}/{version}/{format}`, the source of a raster image for Symfony UX Image.
+- `MediaExtension::signed()`: the signed URL of a version of a medium known by its identifier, as `media_url()` gives
+  it.
+
+- `MediaLibrary::publicOriginal()`: the current version's file as the public is served it, an image stripped of its
+  metadata, kept beside the formats of its version. See [The original the public is served](doc/library.md#the-original-the-public-is-served).
+- `MediaLibrary::pdfAttachments()` and `PdfAttachments`: the files a PDF document carries inside it, duplicates of a
+  name marked, and whether the list is complete; the route `phil_media_admin_attachments`, `GET /{id}/attachments`,
+  lists them in the file explorer, linked from each PDF, as a page or as JSON. See
+  [The attachments of a PDF](doc/admin.md#the-attachments-of-a-pdf).
+
+### Changed
+
+- The development requirements include `symfony/ux-image` 3.8 and `twig/html-extra` 3.31.1; `symfony/ux-image` is
+  suggested.
+- `FilesystemStorage` writes and deletes through `symfony/filesystem`, now required: a file is written to a temporary
+  file then renamed, so a reader sees the old file or the new one and never half of it, and a file that cannot be
+  written, or a prefix that cannot be deleted, is an `InvalidMedia` carrying Symfony's `IOException`. The working
+  directories of `BinaryEncoder` and `VipsImageProcessor` are removed the same way, and so is the file of a failed
+  `MediaLibrary::copyOriginalTo()`.
+
+### Security
+
+- `/{id}/{version}/original` served the file as it was uploaded, EXIF with its GPS position and its IFD1 thumbnail, XMP
+  and IPTC included. It serves an image stripped of them without decoding it again — JPEG, PNG, WebP, AVIF and GIF —,
+  its declared digital source type the only metadata it keeps; an image the stripper cannot follow is converted whole
+  by the format `original`, and a GIF image it cannot follow answers `404`.
+- A PDF document could be published without anyone seeing the files it carries: the file explorer lists them, a name
+  borne twice included, and says when an encrypted or undecodable document cannot be read whole.
+- `FilesystemStorage::deletePrefix()` on a symbolic link to a directory deleted the files of the directory it points
+  to, then failed on the link: it removes the link alone.
 
 ## 0.3.0-alpha - 2026-12-01
 
