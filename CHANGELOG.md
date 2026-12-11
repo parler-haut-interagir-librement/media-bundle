@@ -6,6 +6,28 @@ All notable changes to `phil/media-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.5.0-alpha - 2026-12-11
+
+### Security
+
+- Requires Symfony UX 3.9 (`symfony/ux-image`, `symfony/ux-twig-component`), for its hardening of the requests the
+  components answer; earlier versions are no longer accepted.
+- Refuses `easycorp/easyadmin-bundle` before 5.11 when it is installed, 5.11 escaping the formatted value of
+  `ColorField` in its `title` attribute and bounding the page number of an index; the advisories fixed in 5.10.1 and
+  5.10.2 (GHSA-c5xv-2j99-45jj, GHSA-79rr-99xc-qph7, GHSA-h56q-w6ch-5948, GHSA-mfxg-4563-r7p4, GHSA-h72x-jh3r-wmqj) stay
+  excluded.
+
+### Added
+
+- A PSR-3 logger, the last argument of `MediaLibrary`, the `logger` service in the bundle: a failed copy of
+  `copyOriginalTo()` that cannot be removed either is a warning with the medium and the path, and the copy's failure
+  is still what is thrown. `psr/log` moves from the development requirements to the requirements.
+
+### Changed
+
+- The alias of the `main` branch is `0.5.x-dev`, the minor version these changes open, so that the packages that require
+  0.5 install beside the main branch.
+
 ## 0.4.0-alpha - 2026-12-08
 
 ### Added
@@ -19,7 +41,6 @@ Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) princi
 - `media_source(media, format)` in Twig: `{id}/{version}/{format}`, the source of a raster image for Symfony UX Image.
 - `MediaExtension::signed()`: the signed URL of a version of a medium known by its identifier, as `media_url()` gives
   it.
-
 - `MediaLibrary::publicOriginal()`: the current version's file as the public is served it, an image stripped of its
   metadata, kept beside the formats of its version. See [The original the public is served](doc/library.md#the-original-the-public-is-served).
 - `MediaLibrary::pdfAttachments()` and `PdfAttachments`: the files a PDF document carries inside it, duplicates of a

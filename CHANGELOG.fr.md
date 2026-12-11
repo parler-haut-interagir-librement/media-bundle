@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=7e1d6abfcf122aee97b0d333065cd351079eeca678fac585cb9f0090f93ccdd1 -->
+<!-- phil-dev source-sha256=22a50f70ac27eedfff8471b84831952c154cae8dc1262eea8155c2affb7308e6 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -7,9 +7,29 @@ Tous les changements notables de `phil/media-bundle` sont consignés dans ce fic
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
 
-## Non publié
+## 0.5.0-alpha - 2026-12-11
 
-La prochaine version est la 0.4.0-alpha.
+### Sécurité
+
+- Exige Symfony UX 3.9 (`symfony/ux-image`, `symfony/ux-twig-component`), pour son durcissement des requêtes auxquelles
+  les composants répondent ; les versions antérieures ne sont plus acceptées.
+- Refuse `easycorp/easyadmin-bundle` avant 5.11 quand il est installé, la 5.11 échappant la valeur formatée de
+  `ColorField` dans son attribut `title` et bornant le numéro de page d'un index ; les avis corrigés en 5.10.1 et 5.10.2
+  (GHSA-c5xv-2j99-45jj, GHSA-79rr-99xc-qph7, GHSA-h56q-w6ch-5948, GHSA-mfxg-4563-r7p4, GHSA-h72x-jh3r-wmqj) restent
+  exclus.
+
+### Ajouté
+
+- Un journal PSR-3, le dernier argument de `MediaLibrary`, le service `logger` dans le bundle : une copie ratée de
+  `copyOriginalTo()` qui ne peut être supprimée non plus devient un avertissement avec le média et le chemin, et c'est
+  toujours l'échec de la copie qui est levé. `psr/log` passe des dépendances de développement aux dépendances.
+
+### Modifié
+
+- L'alias de la branche `main` est `0.5.x-dev`, la version mineure qu'ouvrent ces changements, pour que les paquets qui
+  exigent la 0.5 s'installent à côté de la branche principale.
+
+## 0.4.0-alpha - 2026-12-08
 
 ### Ajouté
 
@@ -24,7 +44,6 @@ La prochaine version est la 0.4.0-alpha.
   Symfony UX Image.
 - `MediaExtension::signed()` : l'URL signée d'une version d'un média connu par son identifiant, comme la donne
   `media_url()`.
-
 - `MediaLibrary::publicOriginal()` : le fichier de la version courante tel qu'il est servi au public, une image
   dépouillée de ses métadonnées, gardé à côté des formats de sa version. Voir [L'original servi au public](doc/fr/library.md#loriginal-servi-au-public).
 - `MediaLibrary::pdfAttachments()` et `PdfAttachments` : les fichiers qu'un document PDF porte en lui, les doublons
