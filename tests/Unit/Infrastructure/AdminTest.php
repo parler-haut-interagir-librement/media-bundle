@@ -6,6 +6,7 @@ namespace Phil\MediaBundle\Tests\Unit\Infrastructure;
 
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManager;
+use EasyCorp\Bundle\EasyAdminBundle\Contracts\Context\AdminContextInterface;
 use Phil\MediaBundle\Application\ImageFormat;
 use Phil\MediaBundle\Application\MediaLibrary;
 use Phil\MediaBundle\Application\UrlSigner;
@@ -17,6 +18,7 @@ use Phil\MediaBundle\Infrastructure\Admin\MediaAdminController;
 use Phil\MediaBundle\Infrastructure\Admin\PageQuery;
 use Phil\MediaBundle\Infrastructure\Doctrine\DoctrineMediaReferences;
 use Phil\MediaBundle\Infrastructure\Doctrine\DoctrineMediaRepository;
+use Phil\MediaBundle\Infrastructure\EasyAdmin\MediaAdmin;
 use Phil\MediaBundle\Infrastructure\Image\GdImageProcessor;
 use Phil\MediaBundle\Infrastructure\Storage\FilesystemStorage;
 use Phil\MediaBundle\Infrastructure\Twig\MediaExtension;
@@ -42,6 +44,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\Loader\PhpFileLoader;
 use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\Route;
 use Symfony\Component\Security\Csrf\SameOriginCsrfTokenManager;
 use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
 
@@ -80,6 +83,12 @@ final class AdminTest extends TestCase
         $admin->addPrefix('/admin/media');
 
         $routes->addCollection($admin);
+        // The explorer's routes as EasyAdmin grafts them on a dashboard named `back_office`.
+        foreach (MediaAdmin::ROUTES as $action => [, $suffix]) {
+            $path = ['index' => '', 'upload' => 'upload', 'collection' => 'collections'][$action] ?? '{id}/'.$action;
+            $routes->add('back_office'.$suffix, new Route('/back-office/media/'.$path, requirements: ['id' => MediaAdminController::ID]));
+        }
+
         $urls = new UrlGenerator($routes, new RequestContext());
         $twig = Twig::environment($urls, new MediaExtension($urls, new UrlSigner('secret'), $clock));
         $this->requests = new RequestStack();
@@ -173,6 +182,18 @@ final class AdminTest extends TestCase
         self::assertSame([Response::HTTP_OK, ['uploaded' => [['id' => $id, 'filename' => 'c.png']], 'errors' => [], 'error' => null]], [$json->getStatusCode(), json_decode((string) $json->getContent(), true)]);
     }
 
+    public function testAnUploadIsStoredUnderItsDetectedTypeNotTheNameItWasSentUnder(): void
+    {
+        $sent = ['photo.php.jpg' => '<?php echo 1;', 'x.html' => '<html><script>alert(1)</script></html>', 'x.svg' => '<svg xmlns="http://www.w3.org/2000/svg"/>', 'x.PHP' => 'plain text', 'cover.phtml.png' => Images::png(4, 4)];
+        $files = array_map($this->file(...), array_keys($sent), $sent);
+
+        $this->controller->upload($this->post('/admin/media/upload', [], ['files' => $files], json: true));
+
+        $stored = array_map(static fn (Media $medium): array => [$medium->file()->filename, basename($medium->storageKey())], $this->repository->inCollection(null));
+        usort($stored, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+        self::assertSame([['cover.phtml.png', 'cover.png'], ['photo.php.jpg', 'photo.bin'], ['x.PHP', 'x.txt'], ['x.html', 'x.bin'], ['x.svg', 'x.bin']], $stored);
+    }
+
     public function testAFileTooLargeOrRefusedIsReported(): void
     {
         $refused = $this->controller->upload($this->post('/admin/media/upload', [], ['files' => ['not a file', $this->file('big.bin', str_repeat('x', 1001)), $this->file('partial.png', 'x', \UPLOAD_ERR_PARTIAL), $this->file(str_repeat('n', 300).'.png', 'x'), $this->file('ok.txt', str_repeat('x', 1000))]], json: true));
@@ -238,6 +259,35 @@ final class AdminTest extends TestCase
         $this->expectException(NotFoundHttpException::class);
         $this->expectExceptionMessageIsOrContains('There is no medium '.$media->id.'.');
         $this->controller->rename($this->post('/', ['filename' => 'd.txt']), $media->id);
+    }
+
+    public function testOnADashboardThePagesRenderInItsLayoutAndLinkToItsRoutes(): void
+    {
+        $events = MediaCollection::create('events', 'Events');
+        $this->repository->save($events);
+        $pdf = $this->library->upload(Images::file(Pdfs::document([1 => '<< /Type /Catalog >>'])), 'programme.pdf', $events);
+
+        $listing = (string) $this->controller->index($this->onDashboard(Request::create('/back-office/media/?collection=events')), new PageQuery())->getContent();
+        self::assertStringStartsWith('<title>Media · Events</title>', $listing);
+        self::assertStringNotContainsString('content-header', $listing, 'the explorer keeps its own heading');
+        self::assertStringContainsString('<section id="main"><main class="phil-media-explorer"', $listing);
+        self::assertStringNotContainsString('/admin/media', $listing);
+        self::assertStringContainsString('href="/back-office/media/'.$pdf->id.'/attachments"', $listing);
+        self::assertStringContainsString('action="/back-office/media/'.$pdf->id.'/delete"', $listing);
+
+        $attachments = (string) $this->controller->attachments($this->onDashboard(Request::create('/')), $pdf->id)->getContent();
+        self::assertStringStartsWith('<title>Attachments · programme.pdf</title>', $attachments);
+        self::assertStringContainsString('<a href="/back-office/media/?collection=events">Back to the media</a>', $attachments);
+    }
+
+    public function testOnADashboardAChangeReturnsToItsListing(): void
+    {
+        $events = MediaCollection::create('events', 'Events');
+        $this->repository->save($events);
+        $media = $this->library->upload(Images::file('x'), 'a.txt', $events);
+        $request = $this->onDashboard($this->post('/back-office/media/x/rename', ['filename' => 'b.txt']));
+
+        self::assertSame('/back-office/media/?collection=events&done=renamed', $this->controller->rename($request, $media->id)->headers->get('Location'));
     }
 
     public function testTheAttachmentsOfAPdfAreListedBeforeItIsPublished(): void
@@ -448,6 +498,15 @@ final class AdminTest extends TestCase
     private function post(string $uri, array $parameters = [], array $files = [], bool $json = false): Request
     {
         return $this->current(Request::create($uri, 'POST', ['_csrf_token' => self::TOKEN, ...$parameters], ['csrf-token_'.self::TOKEN => 'csrf-token'], $files, ['HTTP_SEC_FETCH_SITE' => 'same-origin'] + ($json ? ['HTTP_ACCEPT' => 'application/json'] : [])));
+    }
+
+    private function onDashboard(Request $request): Request
+    {
+        $context = self::createStub(AdminContextInterface::class);
+        $context->method('getDashboardRouteName')->willReturn('back_office');
+        $request->attributes->set(MediaAdmin::CONTEXT_ATTRIBUTE, $context);
+
+        return $this->current($request);
     }
 
     private function current(Request $request): Request

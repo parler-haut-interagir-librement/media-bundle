@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=22a50f70ac27eedfff8471b84831952c154cae8dc1262eea8155c2affb7308e6 -->
+<!-- phil-dev source-sha256=ff4c4416ecedbeafca59bb8c6fdc1096a47d2774dc375e45a3cc8248b1c7ad57 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,79 @@
 Tous les changements notables de `phil/media-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.6.0-alpha - 2026-12-15
+
+### Sécurité
+
+- Refuse `easycorp/easyadmin-bundle` avant la 5.11.2 quand il est installé : la version de sécurité du 2026-12-15
+  corrige les avis sur les versions jusqu'à la 5.11.1, dont des actions personnalisées et des formulaires imbriqués qui
+  passent outre `setEntityPermission()` ou les voteurs `EA_ACCESS_ENTITY`, la recherche, les filtres et le tri qui
+  lisent des champs restreints, et des fichiers téléversés enregistrés sous une extension exécutable ou HTML. Les 22
+  avis du 2026-12-15, tous corrigés par la 5.11.2 : `GHSA-6f79-wg5c-74vr` et `GHSA-cvr9-v475-4f6g` (élevés) ;
+  `GHSA-3cr4-466w-9j8g`, `GHSA-3mpj-pg6f-9x92`, `GHSA-56hr-3hgv-4vhj`, `GHSA-5gf3-4xf8-c4gv`, `GHSA-7cqh-6xmc-mc82`,
+  `GHSA-7jxc-c45j-363w`, `GHSA-8g6j-953x-4wh6`, `GHSA-8p36-cxcp-xg24`, `GHSA-f535-mffv-3hgr`, `GHSA-gv25-jrv5-cqj3`,
+  `GHSA-hrrm-67rx-mcwv`, `GHSA-hv2m-4qpv-pj6g`, `GHSA-qgg8-6wx2-m7vw`, `GHSA-rh3m-7xvp-gfxc`, `GHSA-w7f5-c3qg-37r8`,
+  `GHSA-wp2c-2c4w-fhmv` et `GHSA-xhhj-2rrf-xx5c` (moyens) ; `GHSA-2jh6-r7qp-8fg4`, `GHSA-3rf5-v82h-xgqv` et
+  `GHSA-84qg-g3px-fp77` (faibles).
+- Un original est stocké sous l'extension du type trouvé dans ses octets, jamais sous celle du nom sous lequel il a été
+  envoyé : `photo.php.jpg` est stocké `photo.jpg` quand c'est un JPEG et `photo.bin` quand c'est un script, et
+  `x.html`, `x.phtml`, `x.svg`, `x.PHP` ou `x.php.` ne gardent jamais leur extension. Le nom est gardé jusqu'à son
+  premier point, sans les autres. Un type absent de `FileInfo::STORED_EXTENSIONS` — une page, un script, un document SVG
+  ou XML, tout type inconnu — est stocké en `.bin`. Un stockage servi par un serveur web, un compartiment public ou un
+  répertoire mal configuré, ne garde plus de fichier qu'il exécuterait ou qu'un navigateur ouvrirait comme une page. Le
+  nom montré dans l'explorateur et donné au navigateur reste celui envoyé ; les fichiers déjà stockés gardent leur clé.
+- Un nom de fichier est refusé avec `InvalidMedia` quand il contient un caractère de contrôle ou de format — un octet
+  nul qui le coupe, un saut de ligne qui forge une ligne de journal, une espace de largeur nulle, une marque
+  bidirectionnelle comme U+202E qui affiche `invoice`, U+202E, `fdp.exe` comme `invoiceexe.pdf` — ou quand il commence
+  par `=`, `+`, `-` ou `@`, qu'un tableur exécute comme une formule une fois le nom listé dans un export (OWASP,
+  injection CSV). Il est gardé sous sa forme Unicode composée (NFC). Les règles valent pour un téléversement, un
+  remplacement et un renommage ; un nom enregistré avant elles est relu tel quel, par `FileInfo::recorded()`.
+- Le fichier est servi sous le nom sous lequel il a été envoyé, dans `filename*`, avec son slug ASCII dans `filename`,
+  tels que les écrit `HeaderUtils::makeDisposition()`, au lieu d'un nom construit à la main et protégé par
+  `addcslashes()`.
+
+### Ajouté
+
+- `NamedMediaStorage`, facultatif, étend `MediaStorage` : un stockage à qui l'on donne le nom sous lequel chaque
+  original a été envoyé, que sa clé ne porte plus ; `MediaLibrary::upload()` et `replace()` écrivent un original par
+  `writeOriginal()` quand le stockage l'implémente.
+- `FileInfo::recorded()`, un fichier relu tel qu'il a été enregistré, sous les règles de son nom d'alors.
+- L'explorateur de fichiers greffé sur chaque tableau de bord d'un back-office EasyAdmin quand EasyAdminBundle est
+  enregistré : `MediaAdminController` porte `#[AdminRoute]`, et le bundle ne lui ajoute l'étiquette
+  `ea.admin_route_controller` qu'alors. La liste, les pièces jointes d'un PDF et chaque formulaire répondent sous des
+  routes nommées d'après celle du tableau de bord (`admin_media_index` sous le tableau de bord `admin`), dans
+  `@PhilMedia/easyadmin/layout.html.twig`, la page de contenu d'EasyAdmin dont la page est le bloc principal ; leurs
+  liens, formulaires et redirections restent sur le même tableau de bord. L'attribut d'accès, la vérification de
+  l'origine et le jeton CSRF sans état sont demandés comme sur les routes propres de l'explorateur, qui restent telles
+  quelles, sans EasyAdmin.
+- `MediaAdmin::dashboardRoute()`, `MediaAdmin::routes()`, `MediaAdmin::ROUTES` et `MediaAdmin::LAYOUT` ; les
+  constantes de chaque route de l'explorateur sur `MediaAdminController`, et `MediaAdminController::ID`, l'exigence de
+  l'identifiant d'un média, partagée avec `config/admin_routes.php`.
+
+### Modifié
+
+- Le nom sûr d'un fichier est le slug ASCII de chaque partie entre ses points, par l'`AsciiSlugger` de Symfony :
+  `été.jpg` donne `ete.jpg` et `Été 2026 (final).PNG` donne `Ete-2026-final.PNG`, là où une lettre hors ASCII devenait
+  un tiret (`-t-2026-final-.PNG`). La clé d'un nouvel original garde les lettres de son nom ; les fichiers déjà stockés
+  gardent la leur.
+- `FileInfo::STORED_EXTENSIONS` contient d'autres types courants qui n'exécutent rien : PowerPoint 97, les dessins
+  OpenDocument, RTF, EPUB, iCalendar, d'autres types audio (WAV, FLAC, AAC, M4A, WebM, AIFF, MIDI) et vidéo (M4V, AVI,
+  Matroska, MPEG, Ogg, 3GP), et les archives gzip, tar, bzip2, xz, Zstandard, 7-Zip et RAR. Une archive Java, un
+  document à macros, une page, un script, un document SVG ou XML restent en `.bin`.
+- Exige `symfony/string` et `symfony/translation-contracts`, dont son `AsciiSlugger` a besoin.
+- `MediaAdmin::menuItem()` mène à l'explorateur du tableau de bord qui rend le menu, par `MenuItem::linkTo()` sur
+  l'action `index`, la collection en paramètre de requête ; il rend un `ControllerMenuItem` au lieu d'un
+  `RouteMenuItem`. Un menu qui mène encore à `phil_media_admin` par `MenuItem::linkToRoute()` ouvre toujours sa
+  collection.
+- Les gabarits de l'explorateur mènent à ses pages par la variable `routes`, les routes du tableau de bord de la
+  requête ou celles du bundle ; une surcharge de l'application s'en sert aussi.
+- `phil_media.admin.layout` n'est plus que la mise en page hors d'un tableau de bord.
+- Sur une page d'un tableau de bord EasyAdmin, le sélecteur de `MediaPickerType`, et donc de `MediaField`, ouvre
+  l'explorateur greffé sur ce tableau de bord au lieu de `phil_media_admin` : un CRUD avec un `MediaField` n'a plus
+  besoin des routes propres de l'explorateur. `MediaPickerType` prend la pile de requêtes en troisième argument,
+  facultatif.
+- L'alias de la branche `main` est `0.6.x-dev`, la version mineure qu'ouvrent ces changements.
 
 ## 0.5.0-alpha - 2026-12-11
 

@@ -1,7 +1,11 @@
-<!-- phil-dev source-sha256=0cd788a8f7ece6ac5a1f78bd0d0b35bab08ea5d82e3ec219f5b18fa84eb04488 -->
+<!-- phil-dev source-sha256=010eb92db5805424b1ca1499f296b4e6244851a86d6410fd5204ae058fc2a122 -->
 # L'explorateur de fichiers
 
 ## Routes
+
+Dans un back-office EasyAdmin, l'explorateur répond sur les routes de chaque tableau de bord sans qu'on importe
+celles-ci : voir [EasyAdmin](easyadmin.md#lexplorateur-dans-linterface-dadministration). Importez-les pour l'explorateur
+hors d'un tableau de bord, et pour le sélecteur d'un `MediaPickerType` montré hors d'un tableau de bord.
 
 ```yaml
 # config/routes/phil_media_admin.yaml
@@ -64,15 +68,18 @@ Le bundle ajoute le jeton aux `csrf_protection.stateless_token_ids` de Framework
 ```yaml
 phil_media:
     admin:
-        layout: '@PhilMedia/admin/layout.html.twig'   # a template with a "content" block
+        layout: '@PhilMedia/admin/layout.html.twig'   # outside a dashboard: "title", "stylesheets", "javascripts", "content"
         page_size: 48
         max_upload_bytes: 33554432                      # 32 MiB; PHP's upload_max_filesize must allow it
         attribute: ROLE_ADMIN                           # the role or voter attribute that opens the explorer
 ```
 
-La mise en page est celle de l'application : ses feuilles de style et l'application Stimulus y vont. Les gabarits du
-bundle sont du HTML simple avec des classes `phil-media-*`, et l'application peut redéfinir n'importe lequel sous
-`templates/bundles/PhilMediaBundle/`.
+La mise en page est celle de l'application, sur les routes propres de l'explorateur : ses feuilles de style et
+l'application Stimulus y vont. Sur les routes d'un tableau de bord EasyAdmin, les pages sont rendues dans la mise en
+page du tableau de bord, et `layout` ne sert pas : voir
+[EasyAdmin](easyadmin.md#lexplorateur-dans-linterface-dadministration). Les gabarits du bundle sont du HTML simple avec
+des classes `phil-media-*`, et l'application peut redéfinir n'importe lequel sous `templates/bundles/PhilMediaBundle/` ;
+ils mènent aux pages par la variable `routes`, les routes du tableau de bord de la requête ou celles du bundle.
 
 ## Les pièces jointes d'un PDF
 
@@ -113,7 +120,8 @@ $builder->add('cover', MediaPickerType::class, ['collection' => 'covers']);
 
 Avec `symfony/form`, `MediaPickerType` est un champ caché qui contient l'identifiant du média, ses données étant un
 `MediaId`. Il est montré avec le nom et la vignette du fichier choisi, un bouton qui ouvre le sélecteur (la liste sans
-la mise en page, chaque média étant un bouton), et un bouton qui vide le champ. `collection` ouvre le sélecteur sur une
-collection ; une valeur qui n'est pas un identifiant est un échec de transformation, `This is not a medium.`. Le bundle
+la mise en page, chaque média étant un bouton), et un bouton qui vide le champ. Le sélecteur est l'explorateur du
+tableau de bord de la requête sur une page d'une interface d'administration EasyAdmin, `phil_media_admin` partout
+ailleurs. `collection` ouvre le sélecteur sur une collection ; une valeur qui n'est pas un identifiant est un échec de transformation, `This is not a medium.`. Le bundle
 ajoute son thème de formulaire, `@PhilMedia/form/media_picker.html.twig`, à ceux de Twig. Associez le champ à la
 contrainte `MediaFile` pour limiter ce qui peut être choisi : le sélecteur montre toutes les collections.

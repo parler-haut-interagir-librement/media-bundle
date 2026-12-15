@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=5e441679db09a77f1e8eba30b3d23eb83fc4aa5bdd62b12f511b0c4892ebaa87 -->
+<!-- phil-dev source-sha256=88d006e8c714df5a4f9f1334216dd7825b708fb0a35274eecfe6c26e0d752b45 -->
 # Points d'extension
 
 Ce qu'une application implémente, remplace, configure ou redéfinit. Chaque port est un alias que remplace un service
@@ -27,6 +27,17 @@ fichier comme un flux. Les deux adaptateurs l'implémentent ; un stockage qui ne
 | Méthode | Contrat |
 |---|---|
 | `readStream(string $key): resource\|null` | Le fichier comme un flux lisible, à son début, ou `null` s'il n'y en a pas ; l'appelant le ferme. Une clé refusée ou une défaillance du stockage est une `InvalidMedia` |
+
+### `NamedMediaStorage`
+
+`Phil\MediaBundle\Application\Contract\NamedMediaStorage` : facultatif, étend `MediaStorage` : un stockage à qui l'on
+donne le nom sous lequel chaque original a été envoyé, que sa clé ne porte plus depuis qu'elle prend l'extension du type
+détecté. `MediaLibrary::upload()` et `replace()` y écrivent un original ; un stockage qui ne l'implémente pas reçoit
+`write()`. `ScanningMediaStorage` de `phil/upload-scan-bundle` l'implémente. Voir [Stockage](storage.md).
+
+| Méthode | Contrat |
+|---|---|
+| `writeOriginal(string $key, string $contents, string $filename): void` | Garde l'original sous la clé ; `$filename` est le nom sous lequel il a été envoyé, tel que le média le garde. Un fichier refusé ou une défaillance du stockage est une `InvalidMedia` |
 
 ### `ImageProcessor`
 
@@ -119,6 +130,6 @@ Voir [Installation](installation.md).
 |---|---|
 | Images adaptatives | Les composants `Img` et `Picture`, leur `priority`, leur aperçu et son contrôleur Stimulus `placeholder` ; voir [Images adaptatives](images.md) |
 | Contenu d'usager | La politique de `phil/browser-security-bundle`, configurée là ; voir [Formats et URL](formats.md#sous-la-politique-contenu-dusager) |
-| L'explorateur de fichiers | Son `layout`, un gabarit de l'application avec un bloc `content` ; les gabarits du bundle redéfinis dans `templates/bundles/PhilMediaBundle/` ; voir [L'explorateur de fichiers](admin.md) |
+| L'explorateur de fichiers | Son `layout` hors d'un tableau de bord, un gabarit de l'application avec un bloc `content` ; les gabarits du bundle redéfinis dans `templates/bundles/PhilMediaBundle/` ; voir [L'explorateur de fichiers](admin.md) |
 | Le champ de sélection | `MediaPickerType` et sa `collection` ; son thème `@PhilMedia/form/media_picker.html.twig` ; ce qui peut être choisi limité par `MediaFile` |
-| EasyAdmin | Le champ de média et son configurateur, le lien de menu `MediaAdmin::menuItem()` ; voir [EasyAdmin](easyadmin.md) |
+| EasyAdmin | Le champ de média et son configurateur, l'explorateur greffé sur les tableaux de bord et son lien de menu `MediaAdmin::menuItem()` ; voir [EasyAdmin](easyadmin.md) |

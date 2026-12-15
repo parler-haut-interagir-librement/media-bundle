@@ -3,6 +3,7 @@
 | Area | What is covered |
 |---|---|
 | `FileInfo`, `Media`, `MediaVersion`, `MediaCollection` | Every check and bound; versions; descriptions, licenses, focal points; the tables and columns |
+| The names sent | Control and format characters refused, bidirectional marks and null bytes among them; names that start as a formula refused, those signs kept inside a name; NFC; a name recorded under older rules read back; the ASCII slug of accented, Greek and Japanese names; the original written with the name sent to a `NamedMediaStorage` |
 | `ImageFormat`, `RenderBox`, `UrlSigner` | Every rule; crops and fits, rounding, never enlarging; signatures and expiry |
 | The transformations, `Transformers` | Each step, the focal point carried through, rounding, `upscale`, positions and backgrounds, every definition refused |
 | `MediaLibrary`, `DoctrineMediaRepository` | Uploads, replacements, deletions that leave other media alone, renderings kept, collections a page at a time |
@@ -12,10 +13,11 @@
 | `MediaId`, `MediaType`, `DoctrineMediaReferences` | Identifiers refused; the column read and written; every column found, embeddables and mapped superclasses included, counted, emptied; each behaviour of a deletion |
 | `MediaFile` | Each violation and its code, patterns, the medium outside every collection, values refused |
 | `ResponsiveImages`, `Img`, `Picture` | Sizes from the focal point, the `srcset`, fallbacks, media that cannot be rendered or no longer exist |
-| `MediaAdminController`, `ExplorerAccess`, `MediaPickerType` | Grid, list, pages, picker; uploads several at once, too large, refused; collections, renaming, moving, deleting, a medium in use; forms from another site, without their CSRF token or with a wrong one; every listing and change refused without the attribute, the subject asked about; the field's data and widget |
+| `MediaAdminController`, `ExplorerAccess`, `MediaPickerType` | Grid, list, pages, picker; uploads several at once, too large, refused; collections, renaming, moving, deleting, a medium in use; forms from another site, without their CSRF token or with a wrong one; every listing and change refused without the attribute, the subject asked about; the field's data and widget, its picker on the request's dashboard; on a dashboard, the `303` to its listing |
+| `MediaAdmin` | The menu link and its collection, the routes of the bundle or of the request's dashboard |
 | `MediaField`, `MediaFieldConfigurator` | The field's options, the medium found from each kind of value, the collection, the template with and without a medium |
 | The profiler | The trace of each operation, hits, the panel rendered over a stand-in profiler layout |
-| `PhilMediaBundle` | Services, defaults, settings refused, debug, the prepended Doctrine, Twig and AssetMapper settings |
+| `PhilMediaBundle` | Services, defaults, settings refused, the tag of EasyAdmin's admin routes only with EasyAdminBundle, debug, the prepended Doctrine, Twig and AssetMapper settings |
 | `VipsImageProcessor`, `ImageProcessors` | The commands given to libvips for each step, alpha and JPEG, quality and metadata, what never reaches it, failures and clean-up, through stand-ins of `vips` and `vipsheader`; libvips itself when it is installed |
 | Placeholders | One per version, computed once, none without a format, for a file that is not a raster image, that cannot be rendered or whose preview is too large; the preview and its position handed to the components, never a `style`; `phil:media:placeholders` over several pages and collections, its limit, dry run, failures and refusals |
 | `priority` | `loading`, `decoding` and `fetchpriority`, what an explicit value keeps; the preload link of an `Img`, of a `Picture`'s first source and of a file that cannot be rendered, beside the links already there, nothing without a request or a provider that evolves |
@@ -24,6 +26,7 @@
 | `getMany()` | The order asked, duplicates and unknown identifiers, one query per 500 |
 | How a medium was made | The AI disclosure from each kind of digital source type, retired types, schema.org |
 | `SourceTypeXmp`, `CreationDisclosureSourceType` | The packet and the addresses refused; each file type rendered by GD and by `cwebp` and `avifenc` with exactly the property and no EXIF, decoded to the same pixels; EXIF with a GPS position, XMP, IPTC, comments and text chunks dropped, the ICC profile kept; simple WebP made extended with its canvas and alpha; AVIF items and references, offsets moved; files the writer cannot read kept as they are; renderings of declared and undeclared media, keys of their own; `heif-info` and `exiftool` when they are installed |
+| Stored names | `photo.php.jpg`, `x.html`, `x.phtml`, `x.svg`, `x.PHP`, `x.php.`, `.htaccess` and others uploaded through the library and the explorer, then replaced: each stored under the extension of the type found in its bytes, `.bin` for a page, a script or an unknown type, never under one of the name sent; the list of stored extensions |
 | `BinaryKeysListener` | The keys in `utf8mb4_bin` in the schema generated for MySQL and MariaDB, the default collation on SQLite, the options a field already has kept |
 
 The suite `tests/Integration` runs `BinaryKeysListener` on a real MySQL 8.4 and PostgreSQL 17: four collection keys that differ only by case or accent are four collections, each found by its own key only, and on
@@ -43,6 +46,12 @@ and its cookie, which the answer clears — and opened as a picker. In its envir
 `phil/browser-security-bundle` and the placeholders: files come back under the policy of user content, an SVG
 purified and served as `image/svg+xml`, the components with their preview for the `placeholder` controller and the
 image's own controllers kept; the test is skipped without the bundle. The components with `priority` are rendered too.
+
+A second kernel is an EasyAdmin back office, with SecurityBundle, the Twig extras and a dashboard under `/admin`, and
+without the explorer's own routes: the explorer's routes grafted on the dashboard, the menu's links, a collection
+created, a file uploaded, renamed and deleted, each link, form and `303` on the dashboard's routes, the page in
+EasyAdmin's main block, the picker of a form on the dashboard opening the dashboard's explorer, and the role and the
+origin still asked.
 
 The fuzz target `tests/Fuzz/svg-purifier.php` feeds the SVG purifier with what nobody wrote: it returns an SVG element
 that comes back the same when purified again, or throws `InvalidMedia`, and nothing else.

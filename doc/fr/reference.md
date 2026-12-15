@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=36e09d3b13e51d74e29907931cf7125a8aced7f7592fb70ef85cf4558fb790e4 -->
+<!-- phil-dev source-sha256=93f83ba2401c6601059c4f281787f661be9d0e906bb7f81a7ad1a8f36965e0ee -->
 # Référence
 
 | Type | Nature | Rôle |
@@ -22,6 +22,7 @@
 | `Application\MediaStorage`, `ImageProcessor` | interfaces | Où les fichiers sont gardés ; comment les images sont rendues |
 | `Application\Contract\SvgPurifier` | interface | Comment une image SVG est purifiée avant d'être gardée |
 | `Application\Contract\StreamingMediaStorage` | interface | Un stockage qui lit aussi un fichier comme un flux ; facultatif |
+| `Application\Contract\NamedMediaStorage` | interface | Un stockage à qui l'on donne le nom sous lequel chaque original a été envoyé ; facultatif |
 | `Application\Contract\DeclaredSourceType` | interface | Comment un média déclare comment il a été fait, comme l'adresse d'un type de source numérique de l'IPTC |
 | `Application\Xmp\SourceTypeXmp` | `final class` | Le paquet XMP d'un type de source numérique, écrit dans une image JPEG, PNG, WebP ou AVIF rendue ; `XMP_PROPERTY`, `XMP_NAMESPACE` |
 | `Infrastructure\CreationDisclosure\CreationDisclosureSourceType` | adaptateur | Le type déclaré avec `phil/creation-disclosure`, un type retiré comme son remplaçant |
@@ -41,13 +42,13 @@
 | `Infrastructure\Twig\Component\Img`, `Picture` | composants Twig | `PhilMedia:Img`, `PhilMedia:Picture` |
 | `Infrastructure\Twig\ResponsiveImages`, `ImageCandidates` | service, valeur | L'URL, le `srcset` et la taille de chaque type de fichier ; l'aperçu et sa position ; le préchargement d'une image prioritaire |
 | `Infrastructure\Console\PlaceholdersCommand` | commande de console | `phil:media:placeholders` : un aperçu minuscule pour les images gardées sans aperçu |
-| `Infrastructure\Admin\MediaAdminController` | contrôleur | L'explorateur de fichiers et son sélecteur ; `INDEX_ROUTE`, `VIEWS`, `OUTCOMES` |
+| `Infrastructure\Admin\MediaAdminController` | contrôleur | L'explorateur de fichiers et son sélecteur, greffés sur les tableaux de bord d'EasyAdmin par `#[AdminRoute]` ; ses routes (`INDEX_ROUTE` à `DELETE_ROUTE`), `ID`, `VIEWS`, `OUTCOMES` |
 | `Infrastructure\Admin\PageQuery` | objet-valeur | La page d'une liste, lue dans la chaîne de requête par `#[MapQueryString]` dans ses bornes |
 | `Infrastructure\Admin\ExplorerAccess` | service | Qui peut utiliser l'explorateur, selon l'attribut configuré, et si un formulaire en provient, selon son origine et le jeton CSRF sans état `phil_media_explorer` |
 | `Infrastructure\DependencyInjection\CsrfProtectionPass` | passe de compilation | Arrête le conteneur avec un message qui dit quoi changer quand `framework.csrf_protection` vaut false |
 | `Infrastructure\Form\MediaPickerType` | type de formulaire | Le champ qui ouvre le sélecteur |
 | `Infrastructure\EasyAdmin\MediaField`, `MediaFieldConfigurator` | champ EasyAdmin | Un média dans un contrôleur CRUD |
-| `Infrastructure\EasyAdmin\MediaAdmin` | `final class` | Le lien d'un menu EasyAdmin vers l'explorateur de fichiers |
+| `Infrastructure\EasyAdmin\MediaAdmin` | `final class` | L'explorateur de fichiers dans un back-office EasyAdmin : `menuItem()`, `dashboardRoute()`, `routes()`, `ROUTES`, `LAYOUT` |
 | `Infrastructure\Profiler\MediaDataCollector`, `MediaTrace`, `MediaReport`, `TraceableMediaStorage`, `TraceableImageProcessor` | profileur | Le panneau des médias, en mode débogage |
 | `Infrastructure\Http\MediaController` | contrôleur | Les URL signées ; `INLINE_TYPES`, les types qu'un navigateur peut afficher sans la politique « contenu d'usager » ; les images SVG purifiées en `image/svg+xml` |
 | `Infrastructure\Twig\MediaExtension` | fonctions Twig | `media_url()` (le fichier, un format, une largeur plus étroite), `media_schema()`, `media_source()` ; `signed()`, l'URL d'une version connue par son identifiant |

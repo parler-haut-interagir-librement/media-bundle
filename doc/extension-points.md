@@ -27,6 +27,17 @@ file as a stream. Both adapters implement it; a storage that does not is read wh
 |---|---|
 | `readStream(string $key): resource\|null` | The file as a readable stream at its start, or `null` when there is none; the caller closes it. A refused key or a failure of the storage is an `InvalidMedia` |
 
+### `NamedMediaStorage`
+
+`Phil\MediaBundle\Application\Contract\NamedMediaStorage` — optional, extends `MediaStorage`: a storage told the name
+each original was sent under, which its key no longer carries since the key takes the extension of the detected type.
+`MediaLibrary::upload()` and `replace()` write an original through it; a storage that does not implement it gets
+`write()`. `ScanningMediaStorage` of `phil/upload-scan-bundle` implements it. See [Storage](storage.md).
+
+| Method | Contract |
+|---|---|
+| `writeOriginal(string $key, string $contents, string $filename): void` | Keeps the original under the key; `$filename` is the name it was sent under, as the medium keeps it. A refused file or a failure of the storage is an `InvalidMedia` |
+
 ### `ImageProcessor`
 
 `Phil\MediaBundle\Application\ImageProcessor` — draws a format. `GdImageProcessor` draws with GD and hands WebP and AVIF
@@ -117,6 +128,6 @@ See [Installation](installation.md).
 |---|---|
 | Responsive images | The `Img` and `Picture` components, their `priority`, their placeholder and its `placeholder` Stimulus controller — see [Responsive images](images.md) |
 | User content | The policy of `phil/browser-security-bundle`, configured there — see [Formats and URLs](formats.md#under-the-policy-of-user-content) |
-| The file explorer | Its `layout`, a template of the application's with a `content` block; the bundle's templates overridden in `templates/bundles/PhilMediaBundle/` — see [The file explorer](admin.md) |
+| The file explorer | Its `layout` outside a dashboard, a template of the application's with a `content` block; the bundle's templates overridden in `templates/bundles/PhilMediaBundle/` — see [The file explorer](admin.md) |
 | The picker field | `MediaPickerType` and its `collection`; its theme `@PhilMedia/form/media_picker.html.twig`; what may be chosen limited by `MediaFile` |
-| EasyAdmin | The media field and its configurator, the menu link `MediaAdmin::menuItem()` — see [EasyAdmin](easyadmin.md) |
+| EasyAdmin | The media field and its configurator, the explorer grafted on the dashboards and its menu link `MediaAdmin::menuItem()` — see [EasyAdmin](easyadmin.md) |

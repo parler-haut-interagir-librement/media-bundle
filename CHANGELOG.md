@@ -6,6 +6,75 @@ All notable changes to `phil/media-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.6.0-alpha - 2026-12-15
+
+### Security
+
+- Refuses `easycorp/easyadmin-bundle` before 5.11.2 when it is installed: the security release of 2026-12-15 fixes the
+  advisories on the versions up to 5.11.1, among them custom actions and nested forms that bypass
+  `setEntityPermission()` or the `EA_ACCESS_ENTITY` voters, search, filters and sorting that read restricted fields, and
+  uploaded files saved under an executable or HTML extension. The 22 advisories of 2026-12-15, all fixed in 5.11.2:
+  `GHSA-6f79-wg5c-74vr` and `GHSA-cvr9-v475-4f6g` (high); `GHSA-3cr4-466w-9j8g`, `GHSA-3mpj-pg6f-9x92`,
+  `GHSA-56hr-3hgv-4vhj`, `GHSA-5gf3-4xf8-c4gv`, `GHSA-7cqh-6xmc-mc82`, `GHSA-7jxc-c45j-363w`, `GHSA-8g6j-953x-4wh6`,
+  `GHSA-8p36-cxcp-xg24`, `GHSA-f535-mffv-3hgr`, `GHSA-gv25-jrv5-cqj3`, `GHSA-hrrm-67rx-mcwv`, `GHSA-hv2m-4qpv-pj6g`,
+  `GHSA-qgg8-6wx2-m7vw`, `GHSA-rh3m-7xvp-gfxc`, `GHSA-w7f5-c3qg-37r8`, `GHSA-wp2c-2c4w-fhmv` and `GHSA-xhhj-2rrf-xx5c`
+  (moderate); `GHSA-2jh6-r7qp-8fg4`, `GHSA-3rf5-v82h-xgqv` and `GHSA-84qg-g3px-fp77` (low).
+- An original is stored under the extension of the type found in its bytes, never under the one of the name it was
+  sent with: `photo.php.jpg` is stored as `photo.jpg` when it is a JPEG and as `photo.bin` when it is a script, and
+  `x.html`, `x.phtml`, `x.svg`, `x.PHP` or `x.php.` never keep their extension. The name before its first dot is kept,
+  without the others. A type outside `FileInfo::STORED_EXTENSIONS` — a page, a script, an SVG or XML document,
+  anything unknown — is stored as `.bin`. A storage served by a web server, a public bucket or a misconfigured
+  directory, no longer holds a file it would run or a browser would open as a page. The name shown in the explorer and
+  given to the browser stays the one sent; files stored before keep their key.
+- A file name is refused with `InvalidMedia` when it holds a control or format character — a null byte that cuts it,
+  a line break that forges a log line, a zero width space, a bidirectional mark such as U+202E that shows
+  `invoice`, U+202E, `fdp.exe` as `invoiceexe.pdf` — or when it starts with `=`, `+`, `-` or `@`, which a spreadsheet
+  runs as a formula once the name is listed in an export (OWASP, CSV injection). It is kept in its composed Unicode
+  form (NFC). The rules apply to an upload, a replacement and a renaming; a name recorded before them is read back as
+  it is, through `FileInfo::recorded()`.
+- The file is served under the name it was sent under, in `filename*`, with its ASCII slug in `filename`, as
+  `HeaderUtils::makeDisposition()` writes them, instead of a name built by hand and quoted with `addcslashes()`.
+
+### Added
+
+- `NamedMediaStorage`, optional, extends `MediaStorage`: a storage told the name each original was sent under, which
+  its key no longer carries; `MediaLibrary::upload()` and `replace()` write an original through `writeOriginal()` when
+  the storage implements it.
+- `FileInfo::recorded()`, a file read back as it was recorded, under the rules of its name at the time.
+- The file explorer grafted on every dashboard of an EasyAdmin back office when EasyAdminBundle is registered:
+  `MediaAdminController` carries `#[AdminRoute]`, and the bundle tags it `ea.admin_route_controller` only then. The
+  listing, the attachments of a PDF and every form answer under routes named after the dashboard's (`admin_media_index`
+  under the dashboard `admin`), in `@PhilMedia/easyadmin/layout.html.twig`, EasyAdmin's content page with the page as
+  its main block; their links, forms and redirections stay on the same dashboard. The access attribute, the origin
+  check and the stateless CSRF token are asked as on the explorer's own routes, which stay as they are, without
+  EasyAdmin.
+- `MediaAdmin::dashboardRoute()`, `MediaAdmin::routes()`, `MediaAdmin::ROUTES` and `MediaAdmin::LAYOUT`; the constants
+  of every route of the explorer on `MediaAdminController`, and `MediaAdminController::ID`, the requirement of a
+  medium's identifier, shared with `config/admin_routes.php`.
+
+### Changed
+
+- The safe name of a file is the ASCII slug of each part between its dots, through Symfony's `AsciiSlugger`: `été.jpg`
+  gives `ete.jpg` and `Été 2026 (final).PNG` gives `Ete-2026-final.PNG`, where a letter outside ASCII used to become a
+  dash (`-t-2026-final-.PNG`). The key of a new original keeps the letters of its name; files stored before keep
+  theirs.
+- `FileInfo::STORED_EXTENSIONS` holds more common types that run nothing: PowerPoint 97, OpenDocument drawings, RTF,
+  EPUB, iCalendar, more audio (WAV, FLAC, AAC, M4A, WebM, AIFF, MIDI) and video (M4V, AVI, Matroska, MPEG, Ogg, 3GP)
+  types, and the archives gzip, tar, bzip2, xz, Zstandard, 7-Zip and RAR. A Java archive, a document with macros, a
+  page, a script, an SVG or XML document stay `.bin`.
+- Requires `symfony/string` and `symfony/translation-contracts`, which its `AsciiSlugger` needs.
+- `MediaAdmin::menuItem()` links to the explorer of the dashboard that renders the menu, by `MenuItem::linkTo()` on
+  the `index` action, the collection as a query parameter; it returns a `ControllerMenuItem` instead of a
+  `RouteMenuItem`. A menu that still links to `phil_media_admin` by `MenuItem::linkToRoute()` keeps opening its
+  collection.
+- The templates of the explorer link to its pages through the `routes` variable, the routes of the request's
+  dashboard or the bundle's; an application's override of them uses it too.
+- `phil_media.admin.layout` is the layout outside a dashboard only.
+- On a page of an EasyAdmin dashboard, the picker of `MediaPickerType`, and so of `MediaField`, opens the explorer
+  grafted on that dashboard instead of `phil_media_admin`: a CRUD with a `MediaField` no longer needs the explorer's
+  own routes. `MediaPickerType` takes the request stack as its third argument, optional.
+- The alias of the `main` branch is `0.6.x-dev`, the minor version these changes open.
+
 ## 0.5.0-alpha - 2026-12-11
 
 ### Security
