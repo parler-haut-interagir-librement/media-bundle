@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=88d006e8c714df5a4f9f1334216dd7825b708fb0a35274eecfe6c26e0d752b45 -->
+<!-- phil-dev source-sha256=20de5ff24a969f73045db9a35a7694c42ee7837f4c99f291207eac6fc8054f48 -->
 # Points d'extension
 
 Ce qu'une application implémente, remplace, configure ou redéfinit. Chaque port est un alias que remplace un service
@@ -66,6 +66,62 @@ que `Media::disclose()` a gardé. Sans service derrière le port, les rendus ne 
 Un service propre à l'application déclare des types d'ailleurs — une table à elle, le système génératif qui a fait
 l'image — ; son résultat nomme la clé du rendu, il répond donc la même chose pour le même média.
 
+### `DeclaredDataMining`
+
+`Phil\MediaBundle\Application\Contract\DeclaredDataMining` : si la fouille de textes et de données d'un média est
+réservée, écrit dans le XMP de ses rendus à côté de son type de source. Le bundle ne câble aucun adaptateur :
+l'application fait de l'interface un alias d'un service à elle, que le bundle passe alors à `MediaLibrary` comme
+argument `dataMining`. Sans lui, les rendus ne portent aucune réserve. Voir
+[Fouille de données](formats.md#fouille-de-données).
+
+| Méthode | Contrat |
+|---|---|
+| `uriOf(Media $media): ?string` | L'adresse d'un terme du vocabulaire PLUS, `http://ns.useplus.org/ldf/vocab/DMI-PROHIBITED-AIMLTRAINING`, ou `null` quand le média n'en déclare aucun. Une adresse hors du vocabulaire donne une `InvalidMedia` au rendu |
+| `constraintsOf(Media $media): ?string` | Les autres contraintes, en mots, ou `null` ; lues seulement avec un terme. Plus de 4 000 caractères, ou un texte qui n'est pas de l'UTF-8, donne une `InvalidMedia` au rendu |
+
+`DataMiningReservations::of()` de `phil/licensing-bundle` donne la réserve d'une œuvre, sinon celle du site ; son
+`DataMining::uri()` et ses `constraints` répondent aux deux méthodes. Comme pour les types de source, le résultat nomme
+la clé du rendu.
+
+### `DerivedFiles`
+
+`Phil\MediaBundle\Application\Contract\DerivedFiles` : les fichiers qu'un autre paquet tire d'un média et conserve
+lui-même. `MediaLibrary::delete()` appelle chaque service étiqueté `phil_media.derived_files` (autoconfiguré depuis
+l'interface) après avoir retiré l'enregistrement du média. `MediaRenditions` de `phil/audio-bundle` supprime les
+versions et la forme d'onde d'un fichier audio. Voir [Supprimer](library.md#supprimer).
+
+| Méthode | Contrat |
+|---|---|
+| `deleteFor(string $mediaId): void` | Supprime ce qui est conservé pour le média ; rien de conservé n'est pas une erreur |
+
+Une tâche qui enregistre un tel fichier pendant que le média est supprimé demande, une fois l'enregistrement fait, si
+le média est toujours là, et supprime ce qu'elle a enregistré quand il ne l'est plus : l'enregistrement du média part le
+premier, si bien que les fichiers ne lui survivent jamais. Un `deleteFor()` qui lance une exception est réessayé par
+la purge, une heure plus tard au moins : il doit rester sans effet néfaste quand il est rappelé.
+
+### `DerivedFilesDeletionRepository`
+
+`Phil\MediaBundle\Domain\Repository\DerivedFilesDeletionRepository` : les suppressions de fichiers dérivés encore
+dues, par média. `DoctrineDerivedFilesDeletionRepository` les garde dans la table `phil_media_derived_deletion`. Voir
+[La purge](library.md#la-purge).
+
+| Méthode | Contrat |
+|---|---|
+| `request(string $mediaId, DateTimeImmutable $at): void` | Due depuis `$at` ; notée de nouveau, elle recommence |
+| `failed(string $mediaId, DateTimeImmutable $at, string $failure): void` | Un essai manqué, sa cause coupée à 255 caractères ; une suppression non notée ne fait rien |
+| `done(string $mediaId): void` | Retirée ; une suppression non notée ne fait rien |
+| `due(DateTimeImmutable $before, int $limit): list<DerivedFilesDeletion>` | Au plus `$limit` suppressions essayées pour la dernière fois avant `$before`, la moins récemment essayée d'abord |
+
+### `ListingMediaStorage`
+
+`Phil\MediaBundle\Application\Contract\ListingMediaStorage` : facultatif, étend `MediaStorage` : un stockage qui nomme
+les fichiers d'un dossier. Les deux adaptateurs l'implémentent ; sans lui, `MediaPurge` n'efface aucun original public
+périmé.
+
+| Méthode | Contrat |
+|---|---|
+| `fileNames(string $folder): list<string>` | Les noms des fichiers directement dans le dossier, dans aucun ordre ; aucun pour un dossier qui n'existe pas. Un lien symbolique de `FilesystemStorage` n'est pas suivi. Une clé refusée ou un échec du stockage est une `InvalidMedia` |
+
 ### `SvgPurifier`
 
 `Phil\MediaBundle\Application\Contract\SvgPurifier` : purifie une image SVG avant qu'elle soit gardée.
@@ -120,6 +176,7 @@ quel `Transformer`.
 | `placeholder` | Les aperçus minuscules : actifs ou non, leur boîte et leur qualité |
 | `svg` | La purification des SVG, active ou non, et la précision des coordonnées |
 | `delete_behaviour` | Ce que fait une suppression aux enregistrements qui montrent un média, par colonne |
+| `purge` | L'horaire de la purge : actif ou non, sa période et son heure UTC |
 | `admin` | La mise en page de l'explorateur de fichiers, la taille de page, le plus gros téléversement et l'attribut d'accès |
 
 Voir [Installation](installation.md).

@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=e353bb04fa91b1872a6322bc499780c5981c4e67b7a9bd2951dcf1e5bdea7ec0 -->
+<!-- phil-dev source-sha256=8f817c00b171243e9d786fe78661ccbe4904be6a96f0c1e2525b10d060f72555 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,112 @@
 Tous les changements notables de `phil/media-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.7.0-alpha - 2026-12-18
+
+Sa migration crée la table `phil_media_derived_deletion`.
+
+### Ajouté
+
+- `Application\MediaPurge` et la commande `phil:media:purge` : les fichiers dérivés de médias supprimés restés en
+  arrière sont supprimés de nouveau, et les copies de l'original gardées pour le public avant 0.7, `original-public` et
+  `original-public-<hash>`, sont effacées de la version actuelle de chaque média ; rien d'autre n'est effacé. Avec
+  Symfony Scheduler et Messenger installés, l'horaire `phil_media` envoie `PurgeMedia` une fois par jour à 3 h 30 UTC
+  (`purge.schedule` : `enabled`, `every`, `time`). `symfony/messenger` et `symfony/scheduler` sont suggérés.
+- `Domain\Model\DerivedFilesDeletion`, le port `Domain\Repository\DerivedFilesDeletionRepository` et son adaptateur
+  `DoctrineDerivedFilesDeletionRepository`, sur la table `phil_media_derived_deletion` : les suppressions de fichiers
+  dérivés encore dues. `MediaLibrary` prend le port comme dernier argument, `derivedDeletions`.
+- `Application\Contract\ListingMediaStorage`, implémenté par `FilesystemStorage`, `FlysystemStorage` et
+  `TraceableMediaStorage` : les noms des fichiers d'un dossier. Un stockage propre à l'application peut l'implémenter ;
+  sans lui, la purge n'efface aucun original public périmé.
+
+- `MediaLibrary::renderingFormat()` : le format que suit un rendu, sa largeur, son type de fichier et son média
+  vérifiés avant toute lecture, comme `rendered()` les vérifie.
+- `Application\Contract\DerivedFiles` : les fichiers qu'un autre paquet tire d'un média et conserve lui-même.
+  `MediaLibrary::delete()` les supprime par chaque service étiqueté `phil_media.derived_files`, autoconfiguré depuis
+  l'interface, après l'enregistrement du média ; `MediaLibrary` les prend comme argument `derivedFiles`.
+- `Application\Contract\DeclaredDataMining` (question 39) : si la fouille de textes et de données d'un média est
+  réservée, comme l'adresse d'un terme PLUS et ses autres contraintes. Avec un service derrière, dont l'application
+  fait un alias, le paquet XMP de chaque rendu et de l'original public porte `plus:DataMining`, et
+  `plus:OtherConstraints` quand elles sont données, à côté de `Iptc4xmpExt:DigitalSourceType` ; un média qui réserve
+  seulement sa fouille porte la réserve seule. `MediaLibrary` le prend comme dernier argument, `dataMining`.
+- `SourceTypeXmp::packet()` prend un terme de fouille de données et ses contraintes après le type de source, qui peut
+  être `null` ; `SourceTypeXmp::embed()` écrit un paquet dans une image.
+- `ImageFormat::steps()` : les étapes qui redessinent une image d'une taille, chacune avec l'image dont elle part,
+  refusées par `InvalidMedia` quand l'une dessinerait plus de pixels qu'une limite.
+
+### Modifié
+
+- Les dépendances de développement prennent `phil/resource` 0.1, pour les tests des gestionnaires qui mettent les médias
+  à la corbeille.
+
+### Sécurité
+
+- Un média supprimé, remplacé ou mis dans la corbeille de `phil/trash-bundle` est coupé aussitôt de toutes ses URL,
+  derrière un cache partagé aussi : chaque réponse porte `s-maxage=0` et un `ETag` de son chemin, de son point focal et du type de source
+  déclaré, si bien qu'un CDN ou
+  le `HttpCache` de Symfony redemande chaque fois, et reçoit un `304` sans que le fichier soit lu, ou un `404` une fois
+  le média parti. Avant, le `public, max-age=31536000, immutable` d'une réponse laissait un cache partagé servir
+  l'original, chaque format et chaque largeur, les URL qui expirent et les versions précédentes un an après le départ
+  du média. Un navigateur garde sa copie un an, comme avant.
+- L'expiration d'une URL signée n'est lue que telle que le signataire l'écrit, des chiffres sans signe ni zéro de
+  tête : `+17` et `017` répondaient comme `17`, d'autres URL, et d'autres clés de cache, de la même signature (Statamic
+  `GHSA-mxf6-2mcv-p5f2`, une signature de Glide qui ne couvrait pas ce qu'elle servait). Une expiration qui n'est pas
+  un nombre répond `404` au lieu de `400`.
+- `MediaLibrary::upload()` et `replace()` refusent un chemin qui nomme un enveloppeur de flux (`http://`, `ftp://`,
+  `phar://`, `data:`, tout enveloppeur enregistré) avant que l'enveloppeur soit interrogé : un chemin donné par un
+  appelant depuis une requête faisait interroger et lire par la médiathèque une URL du réseau du serveur (Statamic
+  `GHSA-cwpp-325q-2cvp`, `GHSA-v5c4-wcpj-x73m`, `GHSA-pf9c-ch8r-2958`, `GHSA-j2q4-vcj5-v3h3`, la SSRF de Glide).
+- `MediaPickerType` interroge l'accès de l'explorateur sur le média choisi : un identifiant écrit à la main dans le
+  champ caché enregistrait un média d'une collection fermée à l'utilisateur, et le widget montrait son nom et une URL
+  signée de sa vignette (Statamic `GHSA-2497-6pwj-pwg7` et `GHSA-gwmx-9gcj-332h`). Un tel identifiant est maintenant
+  un échec de transformation, `This is not a medium.`, et un tel média n'est pas montré ; le média que
+  l'enregistrement tenait déjà est gardé et montré. Le bundle branche `ExplorerAccess` sur le type ; sans la sécurité
+  de Symfony, le champ ne prend que le média qu'il tenait.
+- Les attaques des avis de WordPress 7.1.5 (2026-11-11) et de Statamic contre une médiathèque sont rejouées par les
+  tests : noms et descriptions de médias et chaîne de requête de l'explorateur écrits comme du balisage, images SVG
+  en `.SVG`, en `.svg `, sous une autre extension ou avec des constructions qui ont échappé à d'autres purificateurs,
+  noms avec un chemin, scripts et pages téléversés, téléversement sous le nom d'un autre média.
+- Un format dont les étapes dessineraient un canevas plus grand que `max_pixels` est refusé avant que l'image soit
+  décodée, par `GdImageProcessor` comme par `VipsImageProcessor` : avant, seule l'image elle-même était bornée, et un
+  mince filet d'image élargi avec `upscale` (1 × 5000 pixels élargis à 8000, soit 8000 × 40 000 000 pixels) ou posé
+  sur un grand canevas `expand` faisait allouer des gigaoctets au traitement. Son adresse répond `404`, comme pour une
+  image trop grande.
+- L'original servi au public retire les segments de métadonnées d'une image JPEG où qu'ils soient, entre ses balayages
+  aussi : avant, l'épurateur recopiait tel quel tout ce qui suivait le premier balayage, et un `APP1` (EXIF, XMP), un
+  `APP13` (IPTC) ou un commentaire placé après lui parvenait à quiconque détenait une adresse signée. Les octets codés
+  par entropie sont suivis jusqu'au marqueur suivant, octets de bourrage et marqueurs de reprise gardés. Ce qu'une
+  version antérieure gardait pour le public, sous la clé `original-public`, est supprimé la première fois que
+  l'original est demandé, jamais servi ; le fichier épuré est gardé sous `original-stripped`.
+- L'explorateur de fichiers ne nomme que les collections ouvertes à l'utilisateur, dans son menu et dans les
+  destinations d'un déplacement, et les médias hors de toute collection seulement quand la racine l'est : avant, un
+  utilisateur admis dans une collection voyait le nom et la clé de toutes les autres, celles qu'un *voter* lui refusait
+  comprises.
+- La réponse à une adresse signée qui expire porte `must-revalidate` à côté de son `max-age` : avant, un cache pouvait
+  la servir périmée après l'expiration, sur une erreur de l'origine par exemple (le `stale-if-error` du `HttpCache` de
+  Symfony), à quiconque détenait encore l'adresse expirée.
+- Supprimer un média supprime ce que d'autres paquets en ont tiré, par `DerivedFiles` : les versions et la forme
+  d'onde que `phil/audio-bundle` conserve sous `audio/` restaient dans le stockage après la suppression de leur média.
+  La suppression est notée avant que l'enregistrement parte et retirée une fois faite ; un paquet qui échoue est signalé
+  au journal, les autres sont sollicités quand même, et la purge réessaie une heure plus tard : un échec, ou un
+  processus arrêté entre l'enregistrement et les fichiers dérivés, ne laisse aucun orphelin pour de bon. Une
+  `MediaLibrary` sans `derivedDeletions` lance le premier échec une fois chaque paquet sollicité.
+- Les copies de l'original qu'une version antérieure gardait pour le public, `original-public`, sont effacées par la
+  purge de chaque média, sous tout type de source pour lequel elles ont été gardées : avant, seule celle du type de
+  source actuel était supprimée, et seulement à la prochaine demande de l'original.
+- Refuse `symfony/form` et `symfony/validator` avant la 8.2.2 quand ils sont installés : le paquet s'en sert à
+  l'exécution quand l'application les a, et les versions de sécurité de Symfony du 2026-12-16 corrigent les avis sur les
+  versions antérieures, qui ne sont plus acceptées. Les avis corrigés : `symfony/form` `CVE-2026-151734` et
+  `CVE-2026-149616` ; `symfony/validator` `CVE-2026-151738` (élevé).
+- Un tableau CSV, des sous-titres SubRip, un module WebAssembly et une vidéo QuickTime sont toujours téléchargés, en
+  `application/octet-stream` avec `Content-Disposition: attachment`, que leur nom finisse par `.csv`, `.srt`, `.wasm`
+  ou `.mov` ou que leurs octets soient de type `text/csv`, `application/x-subrip`, `text/x-subrip`, `application/wasm`
+  ou `video/quicktime` : avant, un fichier CSV ou des sous-titres lus comme `text/plain` s'affichaient dans le
+  navigateur sous la politique de `phil/browser-security-bundle`, tout comme une image renommée avec l'une de ces
+  extensions.
+- Le type d'un fichier téléversé est trouvé par `FileinfoMimeTypeGuesser` de `symfony/mime`, désormais requis, au
+  lieu d'un appel direct à `ext-fileinfo` ; un chemin qui est un dossier ou un fichier illisible est refusé par
+  `InvalidMedia`, comme l'était un fichier absent.
 
 ## 0.6.1-alpha - 2026-12-16
 

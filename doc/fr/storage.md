@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=6dfb8daba339bf8d1b9dfd1eb8fa86c26d47f569befe5d5ce09383df1640a2d0 -->
+<!-- phil-dev source-sha256=24576fe667ac9ea11f7f510a37834fd0489998d279f1d80d9526f88063a3bf2d -->
 # Stockage
 
 Les fichiers sont gardés par clé : un original sous `originals/{id}/{version}/{stored name}`, un rendu sous
@@ -65,7 +65,8 @@ services:
 ```
 
 Les fichiers sont toujours servis par `MediaController`, à des URL signées : le compartiment reste privé, et un CDN
-devant l'application garde les réponses un an, puisque leurs URL portent la version. Un système de fichiers défini par
+devant l'application garde les réponses, puisque leurs URL portent la version, en redemandant chaque fois à
+l'application si le média est toujours là (voir [Formats](formats.md)). Un système de fichiers défini par
 `league/flysystem-bundle` fonctionne de la même façon : nommez son service.
 
 ## Lecture en flux
@@ -76,10 +77,19 @@ lisible, ou `null` s'il n'y en a pas. `FilesystemStorage` ouvre le fichier sur l
 `MediaLibrary::readOriginal()` et `MediaLibrary::copyOriginalTo()` lisent par ce moyen, et la mémoire qu'utilise un
 *worker* reste constante, quelle que soit la taille du fichier : voir [La médiathèque](library.md#lire-loriginal).
 
+## Lister
+
+Les deux adaptateurs implémentent aussi `ListingMediaStorage`, qui ajoute `fileNames()` : les noms des fichiers
+directement dans un dossier de clés. `FilesystemStorage` lit le répertoire sans suivre de lien symbolique,
+`FlysystemStorage` demande au système de fichiers une liste à un seul niveau. La purge lit par ce moyen le dossier de la
+version de chaque média, pour trouver les copies de l'original qu'une version antérieure a gardées : voir
+[La purge](library.md#la-purge).
+
 ## Un stockage propre à l'application
 
 Un service `MediaStorage` propre à l'application, aliasé à l'interface, remplace les deux adaptateurs. Implémenter aussi
 `StreamingMediaStorage` est facultatif : sans cela, la médiathèque lit un fichier en entier, puis le remet comme un
 flux. `NamedMediaStorage` l'est aussi : un stockage qui l'implémente écrit chaque original par `writeOriginal()`, qui
 reçoit aussi le nom sous lequel le fichier a été envoyé, que sa clé ne porte plus ; `phil/upload-scan-bundle` donne ce
-nom à l'antivirus et à sa quarantaine.
+nom à l'antivirus et à sa quarantaine. `ListingMediaStorage` l'est aussi : sans lui, la purge n'efface aucun original
+public périmé.

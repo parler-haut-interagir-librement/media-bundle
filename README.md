@@ -1,5 +1,7 @@
 # phil/media-bundle
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/parler-haut-interagir-librement/media-bundle/badge)](https://scorecard.dev/viewer/?uri=github.com/parler-haut-interagir-librement/media-bundle)
+
 **Uploaded files and images, described, versioned and served at signed URLs in the formats you declare.**
 
 phil/media-bundle is a media library for a Symfony application. Files are kept in a directory or on any Flysystem
@@ -31,7 +33,8 @@ form and validator components, AssetMapper, EasyAdmin and the profiler when they
 ports, `MediaStorage` and `ImageProcessor`, with a directory, a Flysystem, a GD and a libvips adapter. With
 `phil/creation-disclosure`, a medium declares how it was made as an IPTC digital source type; with
 `phil/browser-security-bundle`, every file is served under its policy of user content. Each URL carries the medium's
-version and an HMAC-SHA256 signature of its path, so a response never changes and a browser or a CDN may keep it a year.
+version and an HMAC-SHA256 signature of its path, so a response never changes: a browser keeps it a year, and a CDN keeps
+it while asking each time whether the medium is still there, so that one deleted or moved to the trash is gone at once.
 With `url_ttl`, the signature also covers the moment the URL expires, and the response is kept no longer. A URL the
 application did not hand out answers `404`, and a file that could run a script in the browser, such as an HTML page, is
 downloaded rather than shown; a purified SVG image shows in an `<img>`, and is saved when opened directly.
@@ -58,6 +61,7 @@ downloaded rather than shown; a purified SVG image shows in an `<img>`, and is s
 | `MediaRepository::getMany()`: several media in one query | Implemented and tested |
 | The original read as a stream or copied to a path: `readOriginal()`, `copyOriginalTo()`, `StreamingMediaStorage` | Implemented and tested |
 | How a medium was made, as an IPTC digital source type of `phil/creation-disclosure` | Implemented and tested |
+| The reservation of the data mining of a medium, `plus:DataMining`, through `DeclaredDataMining` | Implemented and tested |
 | That type in the XMP of every rendering, and no other metadata: JPEG, PNG, WebP, AVIF | Implemented and tested; read back by ImageMagick and libheif |
 | The original served stripped of its EXIF, GPS position, thumbnails, XMP and IPTC, without decoding it again: JPEG, PNG, WebP, AVIF, GIF | Implemented and tested |
 | The files a PDF carries inside it, listed before it is published, duplicates of a name marked | Implemented and tested |
@@ -99,7 +103,7 @@ $repository->save($media);
 ## Requirements
 
 PHP 8.5 or later with `ext-fileinfo`, `ext-gd`, `ext-mbstring` and `ext-sodium`; Doctrine ORM 3.7; Flysystem 3;
-Symfony 8.2's console, dependency injection, config, HTTP foundation and kernel, process, routing, service contracts
+Symfony 8.2.2's console, dependency injection, config, HTTP foundation and kernel, process, routing, service contracts
 and UID; PSR-20's clock. Twig, Twig components, Symfony UX Image, the form and validator components, AssetMapper,
 WebLink, EasyAdmin, `phil/browser-security-bundle`, `phil/creation-disclosure`, `phil/svg-sanitizer` and libvips are
 optional.

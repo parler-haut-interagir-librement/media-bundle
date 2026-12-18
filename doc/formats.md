@@ -85,7 +85,9 @@ and removes them afterwards; an encoder that fails is an `InvalidMedia`, and its
 
 `GdImageProcessor` reads an image's dimensions before decoding it, and refuses one whose width times height passes
 `max_pixels`, 25 million by default: a PNG of a few hundred kilobytes can hold an image whose decoding takes
-gigabytes. Such an image is still uploaded and served as it is; its formats answer `404`.
+gigabytes. Such an image is still uploaded and served as it is; its formats answer `404`. So does a format whose steps
+would draw a canvas larger than `max_pixels`, refused before the image is decoded: a sliver of an image widened with
+`upscale`, or set on a large `expand` canvas, is small to upload and large to draw.
 
 ### Rendering with libvips
 
@@ -100,7 +102,7 @@ as GD: libvips streams an image in tiles instead of decoding it whole, so a larg
 Each step is a crop (`extract_area`), a scale (`resize`) and a placement on a canvas (`embed`), on files in the native
 format of libvips in a private temporary directory, removed afterwards; the result is saved at the format's quality,
 without metadata ([what is written back](#metadata-of-the-renderings)). Only a JPEG, PNG, GIF, WebP or AVIF image that
-passes `max_pixels` reaches libvips, so that none of its other loaders reads an upload; each tool runs without a shell,
+passes `max_pixels`, itself and every canvas its format draws, reaches libvips, so that none of its other loaders reads an upload; each tool runs without a shell,
 with `VIPS_BLOCK_UNTRUSTED` set, for a minute at most. With `processor: vips` and no `vips` found, the processor fails
 on its first use with `InvalidMedia`.
 
@@ -142,6 +144,29 @@ the `DeclaredSourceType` port ([extension points](extension-points.md#declaredso
 type is kept under a key of its own, so declaring a type, or changing it, renders the formats anew on their next
 request; the renderings made before stay in storage until the next version or focal point of the medium deletes them.
 
+### Data mining
+
+The reservation of the text and data mining of a medium, article 4 of the EU directive 2019/790, joins the source type
+in the same packet when the application puts a service behind the `DeclaredDataMining` port
+([extension points](extension-points.md#declareddatamining)): the IPTC property "Data Mining", `plus:DataMining`, the
+address of a term of the PLUS vocabulary, and, when given, "Other Constraints", `plus:OtherConstraints`, a language
+alternative in `x-default`:
+
+```xml
+<rdf:Description rdf:about=""
+    xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+    xmlns:plus="http://ns.useplus.org/ldf/xmp/1.0/"
+    Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia">
+  <plus:DataMining>http://ns.useplus.org/ldf/vocab/DMI-PROHIBITED-SEECONSTRAINT</plus:DataMining>
+  <plus:OtherConstraints><rdf:Alt><rdf:li xml:lang="x-default">Ask first.</rdf:li></rdf:Alt></plus:OtherConstraints>
+</rdf:Description>
+```
+
+A medium that reserves its mining without declaring how it was made carries the reservation alone. The public original
+carries the same packet. The constraints are written up to 4,000 characters, those `phil/licensing-bundle` keeps, the
+characters XML cannot hold left out. Declaring a reservation, or changing it, renders anew as a source type does; a
+medium with a source type alone keeps the key it had.
+
 ## Signed URLs
 
 ```twig
@@ -167,8 +192,19 @@ answers `404` to a URL that is not signed, was signed with another secret, has e
 unknown medium, or asks for a format that is not declared: nobody reaches a file the application did not hand out.
 
 Since the version is in the path, a response never changes: it is sent with
-`Cache-Control: public, max-age=31536000, immutable`, so a browser or a CDN keeps it a year. A URL that expires is
-kept only until it expires: its `max-age` is the seconds it has left.
+`Cache-Control: public, max-age=31536000, immutable, s-maxage=0` and an `ETag` of its path, focal point and declared
+source type, so a browser keeps it a
+year. A URL that expires is kept only until it expires: its `max-age` is the seconds it has left, and `must-revalidate`
+forbids a cache to serve it stale past then, on an error of the origin among other times (RFC 9111, 5.2.2.2). A cache
+in front of the application must honour the directives: Symfony's `HttpCache` does.
+
+A shared cache — a CDN, Symfony's `HttpCache` — keeps the file but asks the application again each time, with the
+`ETag` (`s-maxage=0`, which implies `proxy-revalidate`, RFC 9111, 5.2.2.10). The application answers `304` after
+checking the signature, the format and the medium, without reading the file, or `404` when one of them is gone: a medium
+deleted, replaced or moved to the trash is cut at once from every URL it had, its formats, widths and expiring URLs
+included, instead of being served for a year by the cache. A browser that already downloaded the file keeps its copy.
+The expiry of a URL is read as the signer writes it, digits without a sign or a leading zero: `+17` or `017` is a
+`404`, not another URL of the same signature.
 
 The file itself is served under the name it was sent under, in `filename*`, with its ASCII slug in `filename` for the
 browsers that ignore `filename*`, as `HeaderUtils::makeDisposition()` writes them. A browser shows it only when its type

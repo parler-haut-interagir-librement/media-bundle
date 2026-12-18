@@ -1,5 +1,7 @@
-<!-- phil-dev source-sha256=4beec88b4906e4507b6626d654953e54dff7b8f2a053fd60775829bd712832ad -->
+<!-- phil-dev source-sha256=330330f4f8d80426eda3c802bd99bd4c6bf050d41113a061306febad5c4ae66b -->
 # phil/media-bundle
+
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/parler-haut-interagir-librement/media-bundle/badge)](https://scorecard.dev/viewer/?uri=github.com/parler-haut-interagir-librement/media-bundle)
 
 **Des fichiers et des images téléversés, décrits, versionnés et servis à des URL signées dans les formats que vous
 déclarez.**
@@ -37,7 +39,8 @@ sont. Le stockage et le traitement des images sont des ports, `MediaStorage` et 
 répertoire, un adaptateur Flysystem, un adaptateur GD et un adaptateur libvips. Avec `phil/creation-disclosure`, un
 média déclare comment il a été fait par un type de source numérique de l'IPTC ; avec `phil/browser-security-bundle`,
 chaque fichier est servi sous sa politique « contenu d'usager ». Chaque URL porte la version du média et une signature
-HMAC-SHA256 de son chemin : une réponse ne change donc jamais, et un navigateur ou un CDN peut la garder un an. Avec
+HMAC-SHA256 de son chemin : une réponse ne change donc jamais ; un navigateur la garde un an, et un CDN la garde en
+demandant chaque fois si le média est toujours là, si bien qu'un média supprimé ou mis à la corbeille disparaît aussitôt. Avec
 `url_ttl`, la signature couvre aussi le moment où l'URL expire, et la réponse n'est pas gardée plus longtemps. Une URL
 que l'application n'a pas donnée répond `404`, et un fichier qui pourrait exécuter un script dans le navigateur, comme
 une page HTML, est téléchargé plutôt qu'affiché ; une image SVG purifiée s'affiche dans un `<img>` et est enregistrée
@@ -65,6 +68,7 @@ quand on l'ouvre directement.
 | `MediaRepository::getMany()` : plusieurs médias en une requête | Implémenté et testé |
 | L'original lu comme un flux ou copié vers un chemin : `readOriginal()`, `copyOriginalTo()`, `StreamingMediaStorage` | Implémenté et testé |
 | Comment un média a été fait, par un type de source numérique de l'IPTC de `phil/creation-disclosure` | Implémenté et testé |
+| La réserve de la fouille de données d'un média, `plus:DataMining`, par `DeclaredDataMining` | Implémenté et testé |
 | Ce type dans le XMP de chaque rendu, et aucune autre métadonnée : JPEG, PNG, WebP, AVIF | Implémenté et testé ; relu par ImageMagick et libheif |
 | L'original servi épuré de son EXIF, de sa position GPS, de ses miniatures, de son XMP et de son IPTC, sans être décodé de nouveau : JPEG, PNG, WebP, AVIF, GIF | Implémenté et testé |
 | Les fichiers qu'un PDF porte en lui, listés avant sa publication, doublons de nom marqués | Implémenté et testé |
@@ -107,7 +111,7 @@ $repository->save($media);
 
 PHP 8.5 ou plus récent avec `ext-fileinfo`, `ext-gd`, `ext-mbstring` et `ext-sodium` ; Doctrine ORM 3.7 ;
 Flysystem 3 ; la console, l'injection de dépendances, la configuration, HTTP Foundation et le noyau HTTP, Process, le
-routage, les contrats de services et UID de Symfony 8.2 ; l'horloge de PSR-20. Twig, les composants Twig, Symfony UX
+routage, les contrats de services et UID de Symfony 8.2.2 ; l'horloge de PSR-20. Twig, les composants Twig, Symfony UX
 Image, les composants de formulaire et de validation, AssetMapper, WebLink, EasyAdmin, `phil/browser-security-bundle`,
 `phil/creation-disclosure`, `phil/svg-sanitizer` et libvips sont facultatifs.
 

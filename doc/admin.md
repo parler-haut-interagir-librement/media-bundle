@@ -17,7 +17,8 @@ The application puts the prefix behind its firewall. The explorer asks the appli
 `ROLE_ADMIN` by default, before every listing, the picker included, and every change: on the collection listed or
 uploaded into, on the medium renamed, moved or deleted and on the collection it is moved to (`null`, the root, when none), on nothing for a new collection. A role, or the attribute of
 a voter that decides by the subject, opens it; anything else answers `403`, and so does every request when Symfony's
-security is not installed.
+security is not installed. The menu of collections and the destinations of a move name only the collections open to
+the user, and the media outside every collection only when the root is.
 
 ```yaml
 phil_media:
@@ -117,4 +118,10 @@ medium a button —, and one that empties the field. The picker is the explorer 
 of an EasyAdmin back office, `phil_media_admin` anywhere else. `collection` opens the picker on a collection; a value that is no
 identifier is a transformation failure, `This is not a medium.`. The bundle adds its form theme,
 `@PhilMedia/form/media_picker.html.twig`, to Twig's. Pair the field with the `MediaFile` constraint to limit what may
-be chosen: the picker shows every collection.
+be chosen: the picker shows every collection open to the user.
+
+The field asks the explorer's access too, the configured attribute on the medium: an identifier of a medium the user
+may not use in the explorer, written into the hidden input by hand, is the same transformation failure, and the name
+and thumbnail of such a medium are never shown. The medium the record already held is kept, and shown, even when it
+lies in a collection closed to the user. Without Symfony's security, the explorer answers nobody, and the field takes
+only the medium it held.

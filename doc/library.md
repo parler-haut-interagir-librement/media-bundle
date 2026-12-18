@@ -10,7 +10,9 @@ $media = $library->upload($path, 'Été 2026.png', $collection);   // collection
 
 The media type is read from the file's contents, not from its name; an image's dimensions are read too. The file is
 written under `originals/{id}/{version}/{stored name}`, its extension given by that type ([storage](storage.md)), and
-the medium saved. A file that cannot be read is refused with `InvalidMedia`.
+the medium saved. A file that cannot be read is refused with `InvalidMedia`, and so is a path that names a stream
+wrapper — `http://`, `ftp://`, `phar://`, `data:` —, before the wrapper is asked anything: the library reads files of
+the server, never one fetched from its network.
 
 The name sent is kept as the medium's name, in its composed Unicode form (NFC), so that `é` is one character however
 it was typed. It is refused with `InvalidMedia` when it holds a control or format character — a null byte, a line
@@ -138,7 +140,7 @@ not one pixel changes:
 
 | Type | Dropped | Kept |
 |---|---|---|
-| JPEG | `APP1` (EXIF with its GPS position and its IFD1 thumbnail, XMP), `APP13` (IPTC), the FlashPix and multi-picture `APP2`, every other application segment, comments, the thumbnail of the `JFIF` header, anything after the end of the image (the secondary images of a multi-picture file) | `JFIF` without its thumbnail, the ICC profile, the `Adobe` segment, the image |
+| JPEG | `APP1` (EXIF with its GPS position and its IFD1 thumbnail, XMP), `APP13` (IPTC), the FlashPix and multi-picture `APP2`, every other application segment, comments, the thumbnail of the `JFIF` header, before the first scan and between the scans alike, anything after the end of the image (the secondary images of a multi-picture file) | `JFIF` without its thumbnail, the ICC profile, the `Adobe` segment, the image |
 | PNG | `eXIf`, `tEXt`, `zTXt`, `iTXt`, `tIME`, every private or unknown ancillary chunk, anything after `IEND` | the critical chunks, transparency, colour space and profile, gamma, background, pixel size, the frames of an animation |
 | WebP | `EXIF`, `XMP `, every unknown chunk; the flags of `VP8X` follow | the image, its alpha, its animation, the ICC profile |
 | AVIF | the bytes of the `Exif` and `mime` items, XMP among them, overwritten with zeros in place | every box and every offset, the picture |
@@ -146,11 +148,13 @@ not one pixel changes:
 
 A medium that declares how it was made keeps that one property, its digital source type, written back as in its
 renderings (see [Images](images.md)). The stripped file is kept beside the formats of its version and read back; it is
-deleted with them. An image the stripper cannot follow is converted whole by the format `original` to its own type,
-which keeps nothing either; a GIF image it cannot follow is refused, and its URL answers `404`. Any other file, a PDF
-among them, is served as it is: see its attachments in the [file explorer](admin.md#the-attachments-of-a-pdf).
-`MediaLibrary::original()`, `readOriginal()` and `copyOriginalTo()` still give the file as it was uploaded, for the
-application's own use.
+deleted with them. What a version before 0.7 kept, under the key `original-public`, is deleted unread: it could hold the
+metadata segments of a JPEG image after its first scan. The purge erases those copies from every medium, under any
+source type they were kept for ([The purge](#the-purge)). An image the stripper cannot follow is converted whole by the
+format `original` to its own type, which keeps nothing either; a GIF image it cannot follow is refused, and its URL
+answers `404`. Any other file, a PDF among them, is served as it is: see its attachments in the [file
+explorer](admin.md#the-attachments-of-a-pdf). `MediaLibrary::original()`, `readOriginal()` and `copyOriginalTo()` still
+give the file as it was uploaded, for the application's own use.
 
 ## Deleting
 
@@ -158,10 +162,53 @@ application's own use.
 $library->delete($media);
 ```
 
-The medium, its versions, its original files and its rendered formats are gone. Moving it to `phil/trash-bundle`'s
-trash instead is the application's choice. A record that still shows the medium, in a column of type `phil_media`,
+The medium, its versions, its original files and its rendered formats are gone, then its record, then what other
+packages derived from it and keep themselves — the renditions and the waveform of `phil/audio-bundle`, say —, through
+the services that implement `DerivedFiles` ([Extension points](extension-points.md#derivedfiles)). Moving it to `phil/trash-bundle`'s
+trash instead is the application's choice: its handler removes the record and leaves the files for a restore, and
+every URL of the medium — the original, each format and width, the URLs that expire, the earlier versions — answers
+`404` as soon as the record is gone, a shared cache in front of the application included (see
+[Formats](formats.md)). A record that still shows the medium, in a column of type `phil_media`,
 decides first: [Records that show media](doctrine.md) describes `restrict`, `set_null` and `keep`, and
 `MediaLibrary::usages($media)` lists where a medium is shown, column by column.
+
+The deletion of the derived files is noted in the table `phil_media_derived_deletion` before the record goes, and
+dropped once every package has deleted them. A package that fails is reported in the log as a warning, the medium stays
+deleted, the other packages are asked all the same, and the purge tries again: a failure, or a process stopped between
+the record and the derived files, leaves no orphan for good. A `MediaLibrary` built without `derivedDeletions` notes
+nothing and throws the first failure, once every package was asked.
+
+## The purge
+
+```sh
+bin/console phil:media:purge              # what the schedule runs, at once
+bin/console phil:media:purge --limit=50   # at most 50 deleted media retried in this run
+```
+
+`MediaPurge::purge()` does two things, and nothing else:
+
+- **Orphaned derived files**: each deletion noted and not finished is retried once it is an hour old, so that a
+  deletion under way is left alone, then an hour after each failed attempt, the least recently tried first, 500 at
+  most per run. A medium still there, whose deletion stopped before its record went, drops its deletion and keeps its
+  files.
+- **Stale public originals**: the copies of the original kept for the public before 0.7, `original-public` and
+  `original-public-<hash>`, are erased from the current version of each medium, whatever source type they were kept
+  for. The other files of the folder, `original-stripped` among them, stay. It needs a storage that names its files
+  (`ListingMediaStorage`), as both adapters of the bundle do; another storage erases none, and says so in the log.
+
+Run again, it finds nothing left. The command answers `1` while a deletion is left for the next purge. With Symfony
+Scheduler and Messenger installed, the bundle adds the schedule `phil_media`, which sends `PurgeMedia` once a day at
+03:30 UTC; a worker consumes it:
+
+```sh
+bin/console messenger:consume scheduler_phil_media
+```
+
+```yaml
+phil_media:
+    purge:
+        schedule: { enabled: true, every: '1 day', time: '03:30' }   # false: the command alone, from a cron job
+```
 
 ## Renaming and moving
 

@@ -65,6 +65,58 @@ of its renderings. `CreationDisclosureSourceType`, wired when `phil/creation-dis
 A service of the application's own declares types from elsewhere — a table of its own, the generative system that
 made the image —; its result names the rendering's key, so it answers the same for the same medium.
 
+### `DeclaredDataMining`
+
+`Phil\MediaBundle\Application\Contract\DeclaredDataMining` — whether the text and data mining of a medium is reserved,
+written into the XMP of its renderings beside its source type. The bundle wires no adapter: the application aliases the
+interface to a service of its own, which the bundle then passes to `MediaLibrary` as its argument `dataMining`. Without
+one, renderings carry no reservation. See [Data mining](formats.md#data-mining).
+
+| Method | Contract |
+|---|---|
+| `uriOf(Media $media): ?string` | The address of a term of the PLUS vocabulary, `http://ns.useplus.org/ldf/vocab/DMI-PROHIBITED-AIMLTRAINING`, or `null` when the medium declares none. An address outside the vocabulary is an `InvalidMedia` on rendering |
+| `constraintsOf(Media $media): ?string` | The other constraints, in words, or `null`; read only with a term. More than 4,000 characters, or text that is not UTF-8, is an `InvalidMedia` on rendering |
+
+`DataMiningReservations::of()` of `phil/licensing-bundle` gives the reservation of a work, else the site's; its
+`DataMining::uri()` and `constraints` answer the two methods. As for source types, the result names the rendering's key.
+
+### `DerivedFiles`
+
+`Phil\MediaBundle\Application\Contract\DerivedFiles` — files another package derives from a medium and keeps itself.
+`MediaLibrary::delete()` calls each service tagged `phil_media.derived_files` — autoconfigured from the interface —
+after it has removed the medium's record. `MediaRenditions` of `phil/audio-bundle` deletes the renditions and the
+waveform of an audio file. See [Deleting](library.md#deleting).
+
+| Method | Contract |
+|---|---|
+| `deleteFor(string $mediaId): void` | Deletes what is kept for the medium; nothing kept is no error |
+
+A job that saves such a file while the medium is deleted asks whether the medium is still there once it has saved,
+and deletes what it saved when it is not: the record goes first, so the files never outlive the medium. A
+`deleteFor()` that throws is retried by the purge, an hour later at least: it must stay harmless when called again.
+
+### `DerivedFilesDeletionRepository`
+
+`Phil\MediaBundle\Domain\Repository\DerivedFilesDeletionRepository` — the deletions of derived files still owed, by
+medium. `DoctrineDerivedFilesDeletionRepository` keeps them in the table `phil_media_derived_deletion`. See
+[The purge](library.md#the-purge).
+
+| Method | Contract |
+|---|---|
+| `request(string $mediaId, DateTimeImmutable $at): void` | Owed from `$at`; noted again, it starts over |
+| `failed(string $mediaId, DateTimeImmutable $at, string $failure): void` | A failed attempt, its cause cut to 255 characters; one not noted does nothing |
+| `done(string $mediaId): void` | Dropped; one not noted does nothing |
+| `due(DateTimeImmutable $before, int $limit): list<DerivedFilesDeletion>` | At most `$limit` last tried before `$before`, the least recently tried first |
+
+### `ListingMediaStorage`
+
+`Phil\MediaBundle\Application\Contract\ListingMediaStorage` — optional, extends `MediaStorage`: a storage that names
+the files of a folder. Both adapters implement it; `MediaPurge` erases no stale public original without it.
+
+| Method | Contract |
+|---|---|
+| `fileNames(string $folder): list<string>` | The names of the files directly in the folder, in no order; none for a folder that does not exist. A symbolic link of `FilesystemStorage` is not followed. A refused key or a failure of the storage is an `InvalidMedia` |
+
 ### `SvgPurifier`
 
 `Phil\MediaBundle\Application\Contract\SvgPurifier` — purifies an SVG image before it is kept.
@@ -118,6 +170,7 @@ image copied, scaled, into a part of a new canvas. The configuration names the s
 | `placeholder` | The tiny previews: on or off, their box and quality |
 | `svg` | SVG purification, on or off, and the precision of coordinates |
 | `delete_behaviour` | What a deletion does to the records that show a medium, per column |
+| `purge` | The schedule of the purge: on or off, its period and its UTC time |
 | `admin` | The file explorer's layout, page size, largest upload and access attribute |
 
 See [Installation](installation.md).

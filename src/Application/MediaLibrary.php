@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Phil\MediaBundle\Application;
 
 use DateTimeImmutable;
+use Phil\MediaBundle\Application\Contract\DeclaredDataMining;
 use Phil\MediaBundle\Application\Contract\DeclaredSourceType;
+use Phil\MediaBundle\Application\Contract\DerivedFiles;
 use Phil\MediaBundle\Application\Contract\NamedMediaStorage;
 use Phil\MediaBundle\Application\Contract\SvgPurifier;
 use Phil\MediaBundle\Application\Pdf\PdfAttachments;
@@ -15,6 +17,7 @@ use Phil\MediaBundle\Domain\Exception\InvalidMedia;
 use Phil\MediaBundle\Domain\Exception\MediaInUse;
 use Phil\MediaBundle\Domain\Model\Media;
 use Phil\MediaBundle\Domain\Model\MediaCollection;
+use Phil\MediaBundle\Domain\Repository\DerivedFilesDeletionRepository;
 use Phil\MediaBundle\Domain\Repository\MediaRepository;
 use Phil\MediaBundle\Domain\ValueObject\FileInfo;
 use Phil\MediaBundle\Domain\ValueObject\MediaId;
@@ -22,6 +25,8 @@ use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Mime\FileinfoMimeTypeGuesser;
+use Throwable;
 
 /**
  * The media library: files uploaded and replaced, their versions kept, deleted with everything rendered from them;
@@ -35,7 +40,8 @@ use Symfony\Component\Filesystem\Filesystem;
  *
  * With the declared source types, each image rendered from a medium that declares how it was made carries that
  * digital source type in its XMP, `Iptc4xmpExt:DigitalSourceType`, and no other metadata: the marking of generated or
- * edited media survives the stripping of EXIF, GPS and the original's XMP. A rendering of a medium that declares
+ * edited media survives the stripping of EXIF, GPS and the original's XMP. With the declared data mining, the
+ * reservation of a medium, `plus:DataMining`, joins it in the same packet. A rendering of a medium that declares
  * nothing carries no metadata at all. The original the public is served, `publicOriginal()`, is stripped the same way.
  */
 final readonly class MediaLibrary
@@ -51,13 +57,16 @@ final readonly class MediaLibrary
     public const int PLACEHOLDER_MAX = 4096;
 
     /**
-     * @param array<string, ImageFormat> $formats     by name
-     * @param ImageFormat|null           $original    how the file itself is converted; quality 80, no narrower width by default
-     * @param MediaReferences            $references  the records that show media, which a deletion respects; none by default
-     * @param ImageFormat|null           $placeholder the format of the tiny previews, rendered to WebP; none by default
-     * @param SvgPurifier|null           $svg         what purifies SVG images before they are kept; kept as uploaded by default
-     * @param DeclaredSourceType|null    $sourceTypes how media declare they were made, written into their renderings; nothing written by default
-     * @param LoggerInterface|null       $logger      where a failed copy that cannot be removed is reported; nowhere by default
+     * @param array<string, ImageFormat>          $formats          by name
+     * @param ImageFormat|null                    $original         how the file itself is converted; quality 80, no narrower width by default
+     * @param MediaReferences                     $references       the records that show media, which a deletion respects; none by default
+     * @param ImageFormat|null                    $placeholder      the format of the tiny previews, rendered to WebP; none by default
+     * @param SvgPurifier|null                    $svg              what purifies SVG images before they are kept; kept as uploaded by default
+     * @param DeclaredSourceType|null             $sourceTypes      how media declare they were made, written into their renderings; nothing written by default
+     * @param LoggerInterface|null                $logger           where a failed copy that cannot be removed, or derived files left for the purge, are reported; nowhere by default
+     * @param iterable<DerivedFiles>              $derivedFiles     what other packages derive from a medium, deleted with it; nothing by default
+     * @param DeclaredDataMining|null             $dataMining       whether the mining of media is reserved, written into their renderings; nothing written by default
+     * @param DerivedFilesDeletionRepository|null $derivedDeletions where the deletions of derived files are noted until done, for the purge to retry; a failure is thrown by default
      */
     public function __construct(
         private MediaRepository $media,
@@ -71,6 +80,9 @@ final readonly class MediaLibrary
         private ?SvgPurifier $svg = null,
         private ?DeclaredSourceType $sourceTypes = null,
         private ?LoggerInterface $logger = null,
+        private iterable $derivedFiles = [],
+        private ?DeclaredDataMining $dataMining = null,
+        private ?DerivedFilesDeletionRepository $derivedDeletions = null,
     ) {
     }
 
@@ -174,9 +186,13 @@ final readonly class MediaLibrary
     }
 
     /**
-     * Deletes the medium, its versions and everything rendered from it. A record that still shows it decides first: a
-     * column that restricts refuses the deletion with `MediaInUse`, one set to `set_null` is emptied, one that keeps
-     * is left alone.
+     * Deletes the medium, its versions, everything rendered from it, its record, then the files other packages derive
+     * from it (`DerivedFiles`). A record that still shows it decides first: a column that restricts refuses the deletion
+     * with `MediaInUse`, one set to `set_null` is emptied, one that keeps is left alone.
+     *
+     * With `DerivedFilesDeletionRepository`, the deletion of the derived files is noted before the record goes, and
+     * dropped once done: a package that fails to delete its files is reported in the log, the medium stays deleted, and
+     * `MediaPurge` tries again. Without it, the first failure is thrown once every package was asked.
      */
     public function delete(Media $media): void
     {
@@ -200,10 +216,38 @@ final readonly class MediaLibrary
             }
         }
 
+        $owners = new DerivedFilesOwners($this->derivedFiles);
+        $derived = $owners->any();
+
+        if ($derived) {
+            $this->derivedDeletions?->request($media->id, $this->now());
+        }
+
         $this->storage->deletePrefix('originals/'.$media->id);
         $this->storage->deletePrefix('formats/'.$media->id);
 
         $this->media->remove($media);
+
+        if (!$derived) {
+            return;
+        }
+
+        // After the record: a job that saves a derived file asks whether the medium is still there once it has saved,
+        // and deletes what it saved when it is not.
+        $failure = $owners->deleteFor($media->id);
+
+        if (!$failure instanceof Throwable) {
+            $this->derivedDeletions?->done($media->id);
+
+            return;
+        }
+
+        if (!$this->derivedDeletions instanceof DerivedFilesDeletionRepository) {
+            throw $failure;
+        }
+
+        $this->derivedDeletions->failed($media->id, $this->now(), $failure->getMessage());
+        $this->logger?->warning('The files derived from the medium {media} were not all deleted; the purge tries again.', ['media' => $media->id, 'exception' => $failure]);
     }
 
     /**
@@ -227,7 +271,7 @@ final readonly class MediaLibrary
     /**
      * The current version's file as the public is served it: an image stripped of its metadata — EXIF with its GPS
      * position and its thumbnail, XMP, IPTC, comments — without being decoded again, and marked with its declared
-     * digital source type when it has one, the only metadata it keeps. Stripped the first time it is asked for, then
+     * digital source type and its data mining reservation when it declares them, the only metadata it keeps. Stripped the first time it is asked for, then
      * kept beside the formats of its version. An image the stripper cannot read is converted whole by the format
      * `original` instead, which keeps nothing either; a GIF image it cannot read is refused. Any other file is the file.
      *
@@ -241,15 +285,18 @@ final readonly class MediaLibrary
             return $this->original($media);
         }
 
-        $sourceType = $this->sourceTypes?->uriOf($media);
-        $key = \sprintf('formats/%s/%d/original-public%s', $media->id, $media->version(), null === $sourceType ? '' : '-'.hash('xxh3', $sourceType));
+        [$packet, $variant] = $this->marking($media);
+        $key = \sprintf('formats/%s/%d/original-stripped%s', $media->id, $media->version(), $variant);
         $served = $this->storage->read($key);
 
         if (null === $served) {
+            // Before 0.7, a JPEG image kept the metadata segments that followed its first scan: what was cached under
+            // the earlier key is deleted, never served.
+            $this->storage->deletePrefix(\sprintf('formats/%s/%d/original-public%s', $media->id, $media->version(), $variant));
             $original = $this->original($media);
             $type = array_search($mimeType, self::TYPES, true);
             $served = PublicOriginal::strip($original, $mimeType) ?? $this->converted($media, $original, $type);
-            $served = null === $sourceType || false === $type ? $served : SourceTypeXmp::write($served, $type, $sourceType);
+            $served = null === $packet || false === $type ? $served : SourceTypeXmp::embed($served, $type, $packet);
             $this->storage->write($key, $served);
         }
 
@@ -328,10 +375,53 @@ final readonly class MediaLibrary
     }
 
     /**
+     * The XMP packet of the medium's renderings, `null` when it declares nothing, and the suffix of their keys: a
+     * rendering marked is a file of its own, so that declaring, or changing, a source type or a reservation renders
+     * anew. A source type alone keeps the suffix it had before the reservations, its address hashed.
+     *
+     * @return array{?string, string}
+     */
+    private function marking(Media $media): array
+    {
+        $sourceType = $this->sourceTypes?->uriOf($media);
+        $dataMining = $this->dataMining?->uriOf($media);
+
+        if (null === $dataMining) {
+            return null === $sourceType ? [null, ''] : [SourceTypeXmp::packet($sourceType), '-'.hash('xxh3', $sourceType)];
+        }
+
+        $packet = SourceTypeXmp::packet($sourceType, $dataMining, $this->dataMining->constraintsOf($media));
+
+        return [$packet, '-'.hash('xxh3', $packet)];
+    }
+
+    /**
      * The medium's image in a format and a file type, at one of the format's narrower widths or not, rendered the
      * first time, then read back.
      */
     public function rendered(Media $media, string $format, string $type, ?int $width = null): string
+    {
+        $imageFormat = $this->renderingFormat($media, $format, $type, $width);
+        [$x, $y] = $media->focalPoint();
+        [$packet, $variant] = $this->marking($media);
+        $key = \sprintf('formats/%s/%d/%s-%s%s%s.%s', $media->id, $media->version(), $format, $this->renderedKey([$x, $y]), null === $width ? '' : '@'.$width, $variant, $type);
+        $rendered = $this->storage->read($key);
+
+        if (null === $rendered) {
+            $rendered = $this->images->render($this->original($media), $imageFormat, [$x, $y], $type);
+            $rendered = null === $packet ? $rendered : SourceTypeXmp::embed($rendered, $type, $packet);
+            $this->storage->write($key, $rendered);
+        }
+
+        return $rendered;
+    }
+
+    /**
+     * The format a rendering of the medium follows, at its narrower width or not, checked before anything is read.
+     *
+     * @throws InvalidMedia for a format, a width or a file type that is not declared, or a medium that is no image
+     */
+    public function renderingFormat(Media $media, string $format, string $type, ?int $width = null): ImageFormat
     {
         $imageFormat = $this->format($format);
         $imageFormat = null === $width ? $imageFormat : $imageFormat->atWidth($width);
@@ -344,19 +434,7 @@ final readonly class MediaLibrary
             throw InvalidMedia::because(\sprintf('%s is not an image.', $media->id));
         }
 
-        [$x, $y] = $media->focalPoint();
-        $sourceType = $this->sourceTypes?->uriOf($media);
-        // A rendering marked with a source type is a file of its own: declaring one, or another, renders anew.
-        $key = \sprintf('formats/%s/%d/%s-%s%s%s.%s', $media->id, $media->version(), $format, $this->renderedKey([$x, $y]), null === $width ? '' : '@'.$width, null === $sourceType ? '' : '-'.hash('xxh3', $sourceType), $type);
-        $rendered = $this->storage->read($key);
-
-        if (null === $rendered) {
-            $rendered = $this->images->render($this->original($media), $imageFormat, [$x, $y], $type);
-            $rendered = null === $sourceType ? $rendered : SourceTypeXmp::write($rendered, $type, $sourceType);
-            $this->storage->write($key, $rendered);
-        }
-
-        return $rendered;
+        return $imageFormat;
     }
 
     /**
@@ -401,20 +479,23 @@ final readonly class MediaLibrary
     }
 
     /**
-     * What is known of the file and its contents, an SVG image purified first.
+     * What is known of the file and its contents, an SVG image purified first. The path names a file of this server: one
+     * that starts with a stream wrapper — `http://`, `ftp://`, `phar://`, `data:` — is refused before it is touched,
+     * for the library would fetch it from the network or open the archive (the SSRF of Statamic's Glide).
      *
      * @return array{FileInfo, string}
      */
     private function read(string $path, string $filename): array
     {
-        $size = @filesize($path);
+        $size = 1 === preg_match('{^([A-Za-z][A-Za-z0-9+.-]*):}', $path, $scheme) && \in_array(strtolower($scheme[1]), stream_get_wrappers(), true) ? false : @filesize($path);
 
-        if (false === $size) {
+        if (false === $size || !is_file($path) || !is_readable($path)) {
             throw InvalidMedia::because(\sprintf('The file "%s" cannot be read.', $filename));
         }
 
-        $mimeType = mime_content_type($path);
-        $mimeType = \is_string($mimeType) ? $mimeType : 'application/octet-stream';
+        // Found in the bytes by finfo alone: the name the file was sent under is never trusted, and the other guesser of
+        // symfony/mime runs the `file` command.
+        $mimeType = new FileinfoMimeTypeGuesser()->guessMimeType($path) ?? 'application/octet-stream';
 
         $contents = (string) file_get_contents($path);
 

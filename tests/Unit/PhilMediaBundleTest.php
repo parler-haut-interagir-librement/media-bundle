@@ -6,23 +6,30 @@ namespace Phil\MediaBundle\Tests\Unit;
 
 use EasyCorp\Bundle\EasyAdminBundle\EasyAdminBundle;
 use Phil\BrowserSecurityBundle\Application\UserContentPolicy;
+use Phil\MediaBundle\Application\Contract\DeclaredDataMining;
 use Phil\MediaBundle\Application\Contract\DeclaredSourceType;
+use Phil\MediaBundle\Application\Contract\DerivedFiles;
 use Phil\MediaBundle\Application\Contract\SvgPurifier;
 use Phil\MediaBundle\Application\DeleteBehaviour;
 use Phil\MediaBundle\Application\ImageFormat;
 use Phil\MediaBundle\Application\ImageProcessor;
 use Phil\MediaBundle\Application\MediaLibrary;
+use Phil\MediaBundle\Application\MediaPurge;
 use Phil\MediaBundle\Application\MediaReferences;
 use Phil\MediaBundle\Application\MediaStorage;
+use Phil\MediaBundle\Application\Message\PurgeMedia;
 use Phil\MediaBundle\Application\Transform\Transformer;
 use Phil\MediaBundle\Application\Transform\Transformers;
 use Phil\MediaBundle\Application\UrlSigner;
+use Phil\MediaBundle\Domain\Repository\DerivedFilesDeletionRepository;
 use Phil\MediaBundle\Domain\Repository\MediaRepository;
 use Phil\MediaBundle\Infrastructure\Admin\ExplorerAccess;
 use Phil\MediaBundle\Infrastructure\Admin\MediaAdminController;
 use Phil\MediaBundle\Infrastructure\Console\PlaceholdersCommand;
+use Phil\MediaBundle\Infrastructure\Console\PurgeCommand;
 use Phil\MediaBundle\Infrastructure\CreationDisclosure\CreationDisclosureSourceType;
 use Phil\MediaBundle\Infrastructure\Doctrine\BinaryKeysListener;
+use Phil\MediaBundle\Infrastructure\Doctrine\DoctrineDerivedFilesDeletionRepository;
 use Phil\MediaBundle\Infrastructure\Doctrine\DoctrineMediaReferences;
 use Phil\MediaBundle\Infrastructure\Doctrine\DoctrineMediaRepository;
 use Phil\MediaBundle\Infrastructure\Doctrine\MediaType;
@@ -32,10 +39,12 @@ use Phil\MediaBundle\Infrastructure\Http\MediaController;
 use Phil\MediaBundle\Infrastructure\Image\BinaryEncoder;
 use Phil\MediaBundle\Infrastructure\Image\GdImageProcessor;
 use Phil\MediaBundle\Infrastructure\Image\ImageProcessors;
+use Phil\MediaBundle\Infrastructure\Messenger\PurgeMediaHandler;
 use Phil\MediaBundle\Infrastructure\Profiler\MediaDataCollector;
 use Phil\MediaBundle\Infrastructure\Profiler\MediaTrace;
 use Phil\MediaBundle\Infrastructure\Profiler\TraceableImageProcessor;
 use Phil\MediaBundle\Infrastructure\Profiler\TraceableMediaStorage;
+use Phil\MediaBundle\Infrastructure\Scheduler\MediaSchedule;
 use Phil\MediaBundle\Infrastructure\Storage\FilesystemStorage;
 use Phil\MediaBundle\Infrastructure\Storage\FlysystemStorage;
 use Phil\MediaBundle\Infrastructure\Svg\SanitizingSvgPurifier;
@@ -52,6 +61,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\TwigBundle\TwigBundle;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -70,7 +80,7 @@ final class PhilMediaBundleTest extends TestCase
         $repository = new Reference(MediaRepository::class);
 
         self::assertSame('phil_media', $this->extension()->getAlias());
-        self::assertSame(['service_container', DoctrineMediaRepository::class, BinaryKeysListener::class, FilesystemStorage::class, GdImageProcessor::class, UrlSigner::class, DoctrineMediaReferences::class, SvgMinifier::class, SanitizingSvgPurifier::class, CreationDisclosureSourceType::class, MediaLibrary::class, MediaController::class, PlaceholdersCommand::class, MediaFileValidator::class, MediaPickerType::class, MediaExtension::class, ExplorerAccess::class, MediaAdminController::class, ResponsiveImages::class, MediaImageProviderFactory::class, MediaFieldConfigurator::class, Img::class, Picture::class], array_keys($container->getDefinitions()));
+        self::assertSame(['service_container', DoctrineMediaRepository::class, BinaryKeysListener::class, FilesystemStorage::class, GdImageProcessor::class, UrlSigner::class, DoctrineMediaReferences::class, SvgMinifier::class, SanitizingSvgPurifier::class, CreationDisclosureSourceType::class, DoctrineDerivedFilesDeletionRepository::class, MediaLibrary::class, MediaPurge::class, PurgeMediaHandler::class, MediaSchedule::class, MediaController::class, PlaceholdersCommand::class, PurgeCommand::class, MediaFileValidator::class, MediaPickerType::class, MediaExtension::class, ExplorerAccess::class, MediaAdminController::class, ResponsiveImages::class, MediaImageProviderFactory::class, MediaFieldConfigurator::class, Img::class, Picture::class], array_keys($container->getDefinitions()));
         self::assertEquals([new Reference(MediaLibrary::class), new Reference(MediaExtension::class)], $container->getDefinition(MediaImageProviderFactory::class)->getArguments());
         self::assertSame(['ux_image.provider_factory' => [['provider' => 'phil-media']]], $container->getDefinition(MediaImageProviderFactory::class)->getTags());
         self::assertSame(['doctrine.event_listener' => [['event' => 'loadClassMetadata']]], $container->getDefinition(BinaryKeysListener::class)->getTags());
@@ -92,6 +102,21 @@ final class PhilMediaBundleTest extends TestCase
         self::assertEquals(new Reference(SvgPurifier::class), $library->getArgument(8));
         self::assertSame(SanitizingSvgPurifier::class, (string) $container->getAlias(SvgPurifier::class));
         self::assertEquals(new Reference(DeclaredSourceType::class), $library->getArgument(9));
+        self::assertEquals(new TaggedIteratorArgument(DerivedFiles::TAG), $library->getArgument(11));
+        self::assertEquals(new Reference(DeclaredDataMining::class, ContainerInterface::NULL_ON_INVALID_REFERENCE), $library->getArgument(12));
+        self::assertEquals(new Reference(DerivedFilesDeletionRepository::class), $library->getArgument(13));
+        self::assertEquals(new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE), $library->getArgument(10));
+        self::assertSame(DoctrineDerivedFilesDeletionRepository::class, (string) $container->getAlias(DerivedFilesDeletionRepository::class));
+        self::assertEquals([new Reference('doctrine.orm.entity_manager')], $container->getDefinition(DoctrineDerivedFilesDeletionRepository::class)->getArguments());
+        self::assertEquals([$repository, new Reference(MediaStorage::class), new Reference(DerivedFilesDeletionRepository::class), $clock, new TaggedIteratorArgument(DerivedFiles::TAG), new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE)], $container->getDefinition(MediaPurge::class)->getArguments());
+        self::assertTrue($container->getDefinition(MediaPurge::class)->isPublic());
+        self::assertEquals([new Reference(MediaPurge::class)], $container->getDefinition(PurgeCommand::class)->getArguments());
+        self::assertTrue($container->getDefinition(PurgeCommand::class)->hasTag('console.command'));
+        self::assertEquals([new Reference(MediaPurge::class)], $container->getDefinition(PurgeMediaHandler::class)->getArguments());
+        self::assertSame(['messenger.message_handler' => [['handles' => PurgeMedia::class]]], $container->getDefinition(PurgeMediaHandler::class)->getTags());
+        self::assertSame(['1 day', '03:30'], $container->getDefinition(MediaSchedule::class)->getArguments());
+        self::assertSame(['scheduler.schedule_provider' => [['name' => 'phil_media']]], $container->getDefinition(MediaSchedule::class)->getTags());
+        self::assertSame([DerivedFiles::TAG => [[]]], $container->getAutoconfiguredInstanceof()[DerivedFiles::class]->getTags());
         self::assertSame(CreationDisclosureSourceType::class, (string) $container->getAlias(DeclaredSourceType::class));
         self::assertEquals([new Definition(SvgSanitizer::class), new Reference(SvgMinifier::class)], $container->getDefinition(SanitizingSvgPurifier::class)->getArguments());
         self::assertSame([3], $container->getDefinition(SvgMinifier::class)->getArguments());
@@ -115,7 +140,7 @@ final class PhilMediaBundleTest extends TestCase
         self::assertEquals([new Reference('doctrine.orm.entity_manager'), DeleteBehaviour::Restrict, []], $container->getDefinition(DoctrineMediaReferences::class)->getArguments());
         self::assertEquals([$repository], $container->getDefinition(MediaFileValidator::class)->getArguments());
         self::assertTrue($container->getDefinition(MediaFileValidator::class)->hasTag('validator.constraint_validator'));
-        self::assertEquals([$repository, new Reference('router'), new Reference('request_stack', ContainerInterface::NULL_ON_INVALID_REFERENCE)], $container->getDefinition(MediaPickerType::class)->getArguments());
+        self::assertEquals([$repository, new Reference('router'), new Reference('request_stack', ContainerInterface::NULL_ON_INVALID_REFERENCE), new Reference(ExplorerAccess::class, ContainerInterface::NULL_ON_INVALID_REFERENCE)], $container->getDefinition(MediaPickerType::class)->getArguments());
         self::assertTrue($container->getDefinition(MediaPickerType::class)->hasTag('form.type'));
 
         $admin = $container->getDefinition(MediaAdminController::class);
@@ -239,6 +264,24 @@ final class PhilMediaBundleTest extends TestCase
         $this->extension()->load([['processor' => 'vips']], $debug);
         self::assertEquals([new Reference('phil_media.image_processor'), new Reference(MediaTrace::class)], $debug->getDefinition(TraceableImageProcessor::class)->getArguments());
         self::assertEquals(['vips', null, 25_000_000, new Reference(GdImageProcessor::class)], $debug->getDefinition('phil_media.image_processor')->getArguments());
+    }
+
+    public function testThePurgeSchedule(): void
+    {
+        self::assertSame(['6 hours', '01:05'], $this->load([['purge' => ['schedule' => ['every' => '6 hours', 'time' => '01:05']]]])->getDefinition(MediaSchedule::class)->getArguments());
+        self::assertSame(['1 day', '23:59'], $this->load([['purge' => ['schedule' => ['time' => '23:59']]]])->getDefinition(MediaSchedule::class)->getArguments());
+        $disabled = $this->load([['purge' => ['schedule' => false]]]);
+        self::assertFalse($disabled->hasDefinition(MediaSchedule::class));
+        self::assertTrue($disabled->hasDefinition(PurgeMediaHandler::class));
+
+        foreach ([['every' => 'soon'], ['every' => '-1 day'], ['every' => '0 days'], ['every' => 3], ['time' => '24:00'], ['time' => '3:30'], ['time' => '03:60'], ['time' => '03:30 '], ['time' => 330]] as $schedule) {
+            try {
+                $this->load([['purge' => ['schedule' => $schedule]]]);
+                self::fail((string) json_encode($schedule));
+            } catch (InvalidConfigurationException $invalidConfigurationException) {
+                self::assertMatchesRegularExpression('/The (period is a positive relative time|time is HH:MM, in UTC)/', $invalidConfigurationException->getMessage());
+            }
+        }
     }
 
     public function testDeletionBehavioursAndTheExplorer(): void

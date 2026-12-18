@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=93f83ba2401c6601059c4f281787f661be9d0e906bb7f81a7ad1a8f36965e0ee -->
+<!-- phil-dev source-sha256=823fe470ca00516aa3ec40a0d53290f7ea3ce27cbb63e86da92a94f9cf582f5d -->
 # Référence
 
 | Type | Nature | Rôle |
@@ -24,7 +24,19 @@
 | `Application\Contract\StreamingMediaStorage` | interface | Un stockage qui lit aussi un fichier comme un flux ; facultatif |
 | `Application\Contract\NamedMediaStorage` | interface | Un stockage à qui l'on donne le nom sous lequel chaque original a été envoyé ; facultatif |
 | `Application\Contract\DeclaredSourceType` | interface | Comment un média déclare comment il a été fait, comme l'adresse d'un type de source numérique de l'IPTC |
-| `Application\Xmp\SourceTypeXmp` | `final class` | Le paquet XMP d'un type de source numérique, écrit dans une image JPEG, PNG, WebP ou AVIF rendue ; `XMP_PROPERTY`, `XMP_NAMESPACE` |
+| `Application\Contract\DeclaredDataMining` | interface | Si la fouille d'un média est réservée, comme l'adresse d'un terme PLUS, avec ses autres contraintes |
+| `Application\Contract\DerivedFiles` | interface | Les fichiers qu'un autre paquet tire d'un média et conserve lui-même, supprimés avec le média |
+| `Application\Contract\ListingMediaStorage` | interface | Un stockage qui nomme aussi les fichiers d'un dossier ; facultatif |
+| `Application\DerivedFilesOwners` | `final readonly class` | Les paquets qui tirent des fichiers des médias, sollicités ensemble |
+| `Application\MediaPurge`, `PurgeReport` | `final readonly class`, valeur | La purge des fichiers dérivés orphelins et des originaux publics périmés, et ce qu'elle a fait |
+| `Application\Message\PurgeMedia` | message | Ce qu'envoie l'horaire `phil_media` |
+| `Domain\Model\DerivedFilesDeletion` | entité | Une suppression de fichiers dérivés encore due, ses essais et son dernier échec |
+| `Domain\Repository\DerivedFilesDeletionRepository` | interface | Les suppressions de fichiers dérivés encore dues |
+| `Infrastructure\Doctrine\DoctrineDerivedFilesDeletionRepository` | adaptateur | La table `phil_media_derived_deletion` |
+| `Infrastructure\Messenger\PurgeMediaHandler` | gestionnaire de message | Lance la purge sur `PurgeMedia` |
+| `Infrastructure\Scheduler\MediaSchedule` | fournisseur d'horaire | `phil_media` : la purge à chaque période depuis une heure UTC |
+| `Infrastructure\Console\PurgeCommand` | commande de console | `phil:media:purge` : la purge, tout de suite |
+| `Application\Xmp\SourceTypeXmp` | `final class` | Le paquet XMP d'un type de source numérique, d'un terme de fouille de données, ou des deux, écrit dans une image JPEG, PNG, WebP ou AVIF rendue par `write()` et `embed()` ; `XMP_PROPERTY`, `XMP_NAMESPACE`, `DATA_MINING_PROPERTY`, `PLUS_NAMESPACE`, `MAX_CONSTRAINTS` |
 | `Infrastructure\CreationDisclosure\CreationDisclosureSourceType` | adaptateur | Le type déclaré avec `phil/creation-disclosure`, un type retiré comme son remplaçant |
 | `Infrastructure\Storage\FilesystemStorage` | adaptateur | Un répertoire |
 | `Infrastructure\Storage\FlysystemStorage` | adaptateur | Un système de fichiers Flysystem : local, S3, SFTP |
@@ -50,6 +62,6 @@
 | `Infrastructure\EasyAdmin\MediaField`, `MediaFieldConfigurator` | champ EasyAdmin | Un média dans un contrôleur CRUD |
 | `Infrastructure\EasyAdmin\MediaAdmin` | `final class` | L'explorateur de fichiers dans un back-office EasyAdmin : `menuItem()`, `dashboardRoute()`, `routes()`, `ROUTES`, `LAYOUT` |
 | `Infrastructure\Profiler\MediaDataCollector`, `MediaTrace`, `MediaReport`, `TraceableMediaStorage`, `TraceableImageProcessor` | profileur | Le panneau des médias, en mode débogage |
-| `Infrastructure\Http\MediaController` | contrôleur | Les URL signées ; `INLINE_TYPES`, les types qu'un navigateur peut afficher sans la politique « contenu d'usager » ; les images SVG purifiées en `image/svg+xml` |
+| `Infrastructure\Http\MediaController` | contrôleur | Les URL signées ; `INLINE_TYPES`, les types qu'un navigateur peut afficher sans la politique « contenu d'usager » ; `ATTACHMENT_EXTENSIONS` et `ATTACHMENT_TYPES`, les fichiers toujours téléchargés, même d'un type que la politique affiche (`.csv`, `.srt`, `.wasm`, `.mov`) ; les images SVG purifiées en `image/svg+xml` |
 | `Infrastructure\Twig\MediaExtension` | fonctions Twig | `media_url()` (le fichier, un format, une largeur plus étroite), `media_schema()`, `media_source()` ; `signed()`, l'URL d'une version connue par son identifiant |
 | `Infrastructure\UxImage\MediaImageProvider`, `MediaImageProviderFactory` | fournisseur de Symfony UX Image | `phil-media://default` : les formats de la médiathèque à leurs URL signées, une largeur ramenée à une largeur déclarée |

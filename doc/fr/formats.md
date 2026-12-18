@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=3d69148818e4d1987190c2703fcf3d0d1f10ce4f603024b6a1b67276fe07692f -->
+<!-- phil-dev source-sha256=b18ce72c59e055853933f694a13a74cb39ac72de4af3900dcc107b7e43faa099 -->
 # Formats et URL
 
 ## Formats
@@ -87,7 +87,9 @@ les retire ensuite ; un encodeur qui échoue donne une `InvalidMedia`, et son UR
 `GdImageProcessor` lit les dimensions d'une image avant de la décoder, et refuse celle dont la largeur multipliée par la
 hauteur dépasse `max_pixels`, 25 millions par défaut : un PNG de quelques centaines de kilooctets peut contenir une
 image dont le décodage prend des gigaoctets. Une telle image est quand même téléversée et servie telle quelle ; ses
-formats répondent `404`.
+formats répondent `404`. De même pour un format dont les étapes dessineraient un canevas plus grand que `max_pixels`,
+refusé avant que l'image soit décodée : un mince filet d'image élargi avec `upscale`, ou posé sur un grand canevas
+`expand`, est petit à téléverser et grand à dessiner.
 
 ### Le rendu par libvips
 
@@ -102,7 +104,7 @@ phil_media:
 fraction de la mémoire. Chaque étape est un recadrage (`extract_area`), une mise à l'échelle (`resize`) et un placement
 sur un canevas (`embed`), sur des fichiers au format natif de libvips dans un répertoire temporaire privé, retirés
 ensuite ; le résultat est enregistré à la qualité du format, sans métadonnées ([ce qui est réécrit](#métadonnées-des-rendus)). Seule une image
-JPEG, PNG, GIF, WebP ou AVIF qui respecte `max_pixels` atteint libvips, pour qu'aucun de ses autres lecteurs ne lise un
+JPEG, PNG, GIF, WebP ou AVIF qui respecte `max_pixels`, elle-même et chaque canevas que dessine son format, atteint libvips, pour qu'aucun de ses autres lecteurs ne lise un
 téléversement ; chaque outil tourne sans shell, avec `VIPS_BLOCK_UNTRUSTED`, une minute au plus. Avec `processor: vips`
 et aucun `vips` trouvé, le traitement échoue à sa première utilisation avec `InvalidMedia`.
 
@@ -147,6 +149,29 @@ est gardé sous une clé à lui, de sorte que déclarer un type, ou le changer, 
 leur prochaine requête ; les rendus faits avant restent en stockage jusqu'à ce que la prochaine version ou le prochain
 point focal du média les supprime.
 
+### Fouille de données
+
+La réserve de la fouille de textes et de données d'un média, article 4 de la directive européenne 2019/790, rejoint le
+type de source dans le même paquet quand l'application met un service derrière le port `DeclaredDataMining`
+([points d'extension](extension-points.md#declareddatamining)) : la propriété IPTC « Data Mining », `plus:DataMining`,
+l'adresse d'un terme du vocabulaire PLUS, et, quand elles sont données, les « Other Constraints »,
+`plus:OtherConstraints`, une alternative de langue en `x-default` :
+
+```xml
+<rdf:Description rdf:about=""
+    xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+    xmlns:plus="http://ns.useplus.org/ldf/xmp/1.0/"
+    Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia">
+  <plus:DataMining>http://ns.useplus.org/ldf/vocab/DMI-PROHIBITED-SEECONSTRAINT</plus:DataMining>
+  <plus:OtherConstraints><rdf:Alt><rdf:li xml:lang="x-default">Ask first.</rdf:li></rdf:Alt></plus:OtherConstraints>
+</rdf:Description>
+```
+
+Un média qui réserve sa fouille sans déclarer comment il a été fait porte la réserve seule. L'original public porte le
+même paquet. Les contraintes sont écrites jusqu'à 4 000 caractères, ceux que garde `phil/licensing-bundle`, sans les
+caractères que XML ne peut pas contenir. Déclarer une réserve, ou la changer, produit de nouveau le rendu comme un type
+de source ; un média qui n'a qu'un type de source garde la clé qu'il avait.
+
 ## URL signées
 
 ```twig
@@ -172,8 +197,20 @@ secret, qui a expiré, qui nomme une ancienne version ou un média inconnu, ou q
 personne n'atteint un fichier que l'application n'a pas donné.
 
 Puisque la version est dans le chemin, une réponse ne change jamais : elle est envoyée avec
-`Cache-Control: public, max-age=31536000, immutable`, si bien qu'un navigateur ou un CDN la garde un an. Une URL qui
-expire n'est gardée que jusqu'à son expiration : son `max-age` est le nombre de secondes qui lui restent.
+`Cache-Control: public, max-age=31536000, immutable, s-maxage=0` et un `ETag` de son chemin, de son point focal et
+du type de source déclaré, si bien qu'un navigateur
+la garde un an. Une URL qui expire n'est gardée que jusqu'à son expiration : son `max-age` est le nombre de secondes
+qui lui restent, et `must-revalidate` interdit à un cache de la servir périmée après ce moment, entre autres sur une
+erreur de l'origine (RFC 9111, 5.2.2.2). Un cache placé devant l'application doit respecter les directives : le
+`HttpCache` de Symfony le fait.
+
+Un cache partagé (un CDN, le `HttpCache` de Symfony) garde le fichier, mais redemande chaque fois à l'application, avec
+l'`ETag` (`s-maxage=0`, qui emporte `proxy-revalidate`, RFC 9111, 5.2.2.10). L'application répond `304` après avoir
+vérifié la signature, le format et le média, sans lire le fichier, ou `404` quand l'un d'eux n'est plus là : un média
+supprimé, remplacé ou mis à la corbeille est coupé aussitôt de toutes ses URL, formats, largeurs et URL qui expirent
+compris, au lieu d'être servi un an par le cache. Un navigateur qui a déjà téléchargé le fichier garde sa copie.
+L'expiration d'une URL est lue telle que le signataire l'écrit, des chiffres sans signe ni zéro de tête : `+17` ou
+`017` est un `404`, pas une autre URL de la même signature.
 
 Le fichier lui-même est servi sous le nom sous lequel il a été envoyé, dans `filename*`, avec son slug ASCII dans
 `filename` pour les navigateurs qui ignorent `filename*`, tels que les écrit `HeaderUtils::makeDisposition()`. Un
