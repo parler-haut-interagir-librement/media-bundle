@@ -6,6 +6,26 @@ All notable changes to `phil/media-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.7.1-alpha - 2026-12-22
+
+### Changed
+
+- The development requirements take `phil/svg-sanitizer` 0.2, the minor version published on 2026-12-18, and no earlier
+  one.
+- A test holds the explorer to its number of queries, so that no query is added for each row. The development
+  requirements take `phil/dev-tools`, whose `QueryBudget` counts them.
+
+### Fixed
+
+- The grace before the derived files of a deleted media are tried again lasts the time set around a change of time, when
+  the clock runs in a timezone that has one: it was an hour off.
+
+### Security
+
+- Refuses `twig/twig` before 3.32.1 when installed: the security release of Twig of 2026-12-21 fixes the advisories on
+  the earlier versions, which are no longer accepted. The advisories fixed: `CVE-2026-156287` (high), `CVE-2026-156288`,
+  `CVE-2026-156285` and `CVE-2026-156286`.
+
 ## 0.7.0-alpha - 2026-12-18
 
 Its migration creates the table `phil_media_derived_deletion`.

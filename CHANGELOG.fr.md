@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=8f817c00b171243e9d786fe78661ccbe4904be6a96f0c1e2525b10d060f72555 -->
+<!-- phil-dev source-sha256=a38b9bd5080b915981300f51aab9296920859e3e3c8c11070b31cdb38939ea44 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,26 @@
 Tous les changements notables de `phil/media-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.7.1-alpha - 2026-12-22
+
+### Modifié
+
+- Les dépendances de développement prennent `phil/svg-sanitizer` 0.2, la version mineure publiée le 2026-12-18, et
+  aucune plus ancienne.
+- Un test tient l'explorateur à son nombre de requêtes, afin qu'aucune requête ne s'ajoute pour chaque ligne. Les
+  dépendances de développement prennent `phil/dev-tools`, dont `QueryBudget` les compte.
+
+### Corrigé
+
+- Le délai avant de réessayer les fichiers dérivés d'un média supprimé dure le temps prévu autour d'un changement
+  d'heure, quand l'horloge est dans un fuseau qui en a un : l'écart était d'une heure.
+
+### Sécurité
+
+- Refuse `twig/twig` avant la 3.32.1 quand il est installé : la version de sécurité de Twig du 2026-12-21 corrige les
+  avis sur les versions antérieures, qui ne sont plus acceptées. Les avis corrigés : `CVE-2026-156287` (élevé),
+  `CVE-2026-156288`, `CVE-2026-156285` et `CVE-2026-156286`.
 
 ## 0.7.0-alpha - 2026-12-18
 

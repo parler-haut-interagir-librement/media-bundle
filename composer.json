@@ -63,8 +63,9 @@
         "league/flysystem-memory": "^3.31",
         "phil/browser-security-bundle": "^0.3@dev",
         "phil/creation-disclosure": "^0.1@dev",
+        "phil/dev-tools": "^0.9@alpha",
         "phil/resource": "^0.1@dev",
-        "phil/svg-sanitizer": "^0.1@dev",
+        "phil/svg-sanitizer": "^0.2@dev",
         "phil/trash-bundle": "^0.2@dev",
         "phpunit/phpunit": "^13.4",
         "psr/link": "^2.0",
@@ -88,12 +89,13 @@
         "symfony/web-link": "^8.2",
         "twig/extra-bundle": "^3.31",
         "twig/html-extra": "^3.31.1",
-        "twig/twig": "^3.31.1"
+        "twig/twig": "^3.32.1"
     },
     "conflict": {
         "easycorp/easyadmin-bundle": "<5.11.2",
         "symfony/form": "<8.2.2",
-        "symfony/validator": "<8.2.2"
+        "symfony/validator": "<8.2.2",
+        "twig/twig": "<3.32.1"
     },
     "suggest": {
         "easycorp/easyadmin-bundle": "For MediaField, the field of a medium in EasyAdmin, and the file explorer grafted on its dashboards",
