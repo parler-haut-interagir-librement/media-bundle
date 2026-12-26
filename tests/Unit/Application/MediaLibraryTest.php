@@ -13,8 +13,10 @@ use Phil\MediaBundle\Application\MediaLibrary;
 use Phil\MediaBundle\Application\MediaReference;
 use Phil\MediaBundle\Application\MediaReferences;
 use Phil\MediaBundle\Application\NoMediaReferences;
+use Phil\MediaBundle\Application\Xmp\ImageOrientation;
 use Phil\MediaBundle\Domain\Exception\InvalidMedia;
 use Phil\MediaBundle\Domain\Exception\MediaInUse;
+use Phil\MediaBundle\Domain\Media\Orientation;
 use Phil\MediaBundle\Domain\Model\Media;
 use Phil\MediaBundle\Domain\Model\MediaCollection;
 use Phil\MediaBundle\Domain\Model\MediaVersion;
@@ -23,8 +25,11 @@ use Phil\MediaBundle\Infrastructure\Doctrine\DoctrineMediaRepository;
 use Phil\MediaBundle\Infrastructure\Image\GdImageProcessor;
 use Phil\MediaBundle\Infrastructure\Storage\FilesystemStorage;
 use Phil\MediaBundle\Tests\Unit\Fixtures\Database;
+use Phil\MediaBundle\Tests\Unit\Fixtures\Growing;
 use Phil\MediaBundle\Tests\Unit\Fixtures\Images;
+use Phil\MediaBundle\Tests\Unit\Fixtures\Oriented;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Clock\NativeClock;
@@ -116,6 +121,69 @@ final class MediaLibraryTest extends TestCase
         self::assertDirectoryDoesNotExist($this->directory.'/originals/'.$media->id);
         self::assertDirectoryDoesNotExist($this->directory.'/formats/'.$media->id);
         self::assertSame(['thumb'], $this->library->formats());
+    }
+
+    public function testAFileOverTheBoundIsRefusedAndTheOneAtTheBoundIsKept(): void
+    {
+        $library = $this->bounded(20);
+        $media = $library->upload(Images::file(str_repeat('a', 20)), 'a.txt');
+        self::assertSame(str_repeat('a', 20), $library->original($media));
+
+        foreach ([
+            static fn (): Media => $library->upload(Images::file(str_repeat('a', 21)), 'b.txt'),
+            static function () use ($library, $media): void {
+                $library->replace($media, Images::file(str_repeat('a', 21)), 'b.txt');
+            },
+        ] as $write) {
+            try {
+                $write();
+                self::fail('The file is a byte too large.');
+            } catch (InvalidMedia $invalidMedia) {
+                self::assertSame('The file "b.txt" is larger than 20 bytes, the most a medium holds.', $invalidMedia->getMessage());
+            }
+        }
+
+        self::assertSame(str_repeat('a', 20), $library->original($media));
+        self::assertSame(21, $this->library->upload(Images::file(str_repeat('a', 21)), 'b.txt')->file()->size, 'Without a bound, any file is taken in.');
+    }
+
+    public function testAFileOverTheBoundIsRefusedBeforeItIsRead(): void
+    {
+        $library = $this->bounded(16_777_216);
+        $file = Images::file('a');
+        $stream = fopen($file, 'r+');
+        self::assertIsResource($stream);
+        ftruncate($stream, 16_777_217);
+        fclose($stream);
+        memory_reset_peak_usage();
+        $before = memory_get_peak_usage();
+
+        try {
+            $library->upload($file, 'b.txt');
+            self::fail('The file is a byte too large.');
+        } catch (InvalidMedia) {
+            self::assertLessThan(8_388_608, memory_get_peak_usage() - $before);
+        }
+    }
+
+    #[RunInSeparateProcess]
+    public function testAFileThatGrewSinceItsSizeWasReadIsRefused(): void
+    {
+        Growing::$size = 20;
+        $library = $this->bounded(20);
+        self::assertSame(str_repeat('a', 20), $library->original($library->upload(Images::file(str_repeat('a', 20)), 'a.txt')));
+
+        $this->expectException(InvalidMedia::class);
+        $this->expectExceptionMessageIsOrContains('The file "b.txt" is larger than 20 bytes, the most a medium holds.');
+        $library->upload(Images::file(str_repeat('a', 21)), 'b.txt');
+    }
+
+    /**
+     * @param int<0, max> $bytes
+     */
+    private function bounded(int $bytes): MediaLibrary
+    {
+        return new MediaLibrary($this->repository, $this->storage, new GdImageProcessor(), new NativeClock(), maxBytes: $bytes);
     }
 
     public function testADocumentIsKeptButNotRendered(): void
@@ -339,6 +407,39 @@ final class MediaLibraryTest extends TestCase
 
         self::assertEqualsWithDelta(time(), $media->updatedAt()->getTimestamp(), 5);
         self::assertSame(['image/webp', 'image/avif', 'image/jpeg', 'image/png'], array_values(MediaLibrary::TYPES));
+    }
+
+    public function testAPhotoIsRecordedAsItIsSeen(): void
+    {
+        foreach (Orientation::cases() as $orientation) {
+            foreach (['jpg' => Oriented::jpeg($orientation), 'avif' => Oriented::avif($orientation)] as $extension => $photo) {
+                $file = $this->library->upload(Images::file($photo), 'photo.'.$extension)->file();
+                self::assertSame([96, 48], [$file->width, $file->height], $orientation->name);
+            }
+        }
+
+        $heic = $this->library->upload(Images::file(Oriented::heic()), 'photo.heic')->file();
+        self::assertSame(['image/heic', 96, 48], [$heic->mimeType, $heic->width, $heic->height]);
+    }
+
+    public function testThePublicOriginalKeepsItsOrientationAlone(): void
+    {
+        foreach (Orientation::cases() as $orientation) {
+            $served = $this->library->publicOriginal($this->library->upload(Images::file(Oriented::jpeg($orientation)), 'photo.jpg'));
+
+            self::assertSame($orientation, ImageOrientation::read($served));
+            self::assertStringNotContainsString('hil', $served);
+        }
+    }
+
+    public function testAPublicOriginalConvertedWholeIsUprightAlready(): void
+    {
+        // Without its end, the stripper refuses the file and GD still reads it.
+        $media = $this->library->upload(Images::file(substr(Oriented::jpeg(Orientation::Clockwise), 0, -2)), 'photo.jpg');
+        $served = $this->library->publicOriginal($media);
+
+        self::assertSame(Orientation::Upright, ImageOrientation::read($served));
+        self::assertSame([96, 48, Oriented::QUARTERS], Oriented::seen($served));
     }
 
     /**

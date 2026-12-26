@@ -25,6 +25,7 @@ use Phil\MediaBundle\Domain\Repository\DerivedFilesDeletionRepository;
 use Phil\MediaBundle\Domain\Repository\MediaRepository;
 use Phil\MediaBundle\Infrastructure\Admin\ExplorerAccess;
 use Phil\MediaBundle\Infrastructure\Admin\MediaAdminController;
+use Phil\MediaBundle\Infrastructure\Console\OrientationCommand;
 use Phil\MediaBundle\Infrastructure\Console\PlaceholdersCommand;
 use Phil\MediaBundle\Infrastructure\Console\PurgeCommand;
 use Phil\MediaBundle\Infrastructure\CreationDisclosure\CreationDisclosureSourceType;
@@ -80,7 +81,7 @@ final class PhilMediaBundleTest extends TestCase
         $repository = new Reference(MediaRepository::class);
 
         self::assertSame('phil_media', $this->extension()->getAlias());
-        self::assertSame(['service_container', DoctrineMediaRepository::class, BinaryKeysListener::class, FilesystemStorage::class, GdImageProcessor::class, UrlSigner::class, DoctrineMediaReferences::class, SvgMinifier::class, SanitizingSvgPurifier::class, CreationDisclosureSourceType::class, DoctrineDerivedFilesDeletionRepository::class, MediaLibrary::class, MediaPurge::class, PurgeMediaHandler::class, MediaSchedule::class, MediaController::class, PlaceholdersCommand::class, PurgeCommand::class, MediaFileValidator::class, MediaPickerType::class, MediaExtension::class, ExplorerAccess::class, MediaAdminController::class, ResponsiveImages::class, MediaImageProviderFactory::class, MediaFieldConfigurator::class, Img::class, Picture::class], array_keys($container->getDefinitions()));
+        self::assertSame(['service_container', DoctrineMediaRepository::class, BinaryKeysListener::class, FilesystemStorage::class, GdImageProcessor::class, UrlSigner::class, DoctrineMediaReferences::class, SvgMinifier::class, SanitizingSvgPurifier::class, CreationDisclosureSourceType::class, DoctrineDerivedFilesDeletionRepository::class, MediaLibrary::class, MediaPurge::class, PurgeMediaHandler::class, MediaSchedule::class, MediaController::class, PlaceholdersCommand::class, OrientationCommand::class, PurgeCommand::class, MediaFileValidator::class, MediaPickerType::class, MediaExtension::class, ExplorerAccess::class, MediaAdminController::class, ResponsiveImages::class, MediaImageProviderFactory::class, MediaFieldConfigurator::class, Img::class, Picture::class], array_keys($container->getDefinitions()));
         self::assertEquals([new Reference(MediaLibrary::class), new Reference(MediaExtension::class)], $container->getDefinition(MediaImageProviderFactory::class)->getArguments());
         self::assertSame(['ux_image.provider_factory' => [['provider' => 'phil-media']]], $container->getDefinition(MediaImageProviderFactory::class)->getTags());
         self::assertSame(['doctrine.event_listener' => [['event' => 'loadClassMetadata']]], $container->getDefinition(BinaryKeysListener::class)->getTags());
@@ -105,6 +106,9 @@ final class PhilMediaBundleTest extends TestCase
         self::assertEquals(new TaggedIteratorArgument(DerivedFiles::TAG), $library->getArgument(11));
         self::assertEquals(new Reference(DeclaredDataMining::class, ContainerInterface::NULL_ON_INVALID_REFERENCE), $library->getArgument(12));
         self::assertEquals(new Reference(DerivedFilesDeletionRepository::class), $library->getArgument(13));
+        self::assertSame(33_554_432, $library->getArgument(14));
+        self::assertSame(1_000, $this->load([['admin' => ['max_upload_bytes' => 1_000]]])->getDefinition(MediaLibrary::class)->getArgument(14));
+        self::assertSame(1, $this->load([['max_file_bytes' => 1, 'admin' => ['max_upload_bytes' => 1_000]]])->getDefinition(MediaLibrary::class)->getArgument(14));
         self::assertEquals(new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE), $library->getArgument(10));
         self::assertSame(DoctrineDerivedFilesDeletionRepository::class, (string) $container->getAlias(DerivedFilesDeletionRepository::class));
         self::assertEquals([new Reference('doctrine.orm.entity_manager')], $container->getDefinition(DoctrineDerivedFilesDeletionRepository::class)->getArguments());
@@ -151,6 +155,8 @@ final class PhilMediaBundleTest extends TestCase
         self::assertEquals([new Reference(MediaLibrary::class), new Reference(MediaExtension::class), $repository, new Reference('request_stack', ContainerInterface::NULL_ON_INVALID_REFERENCE)], $container->getDefinition(ResponsiveImages::class)->getArguments());
         self::assertEquals([$repository, new Reference(MediaLibrary::class)], $container->getDefinition(PlaceholdersCommand::class)->getArguments());
         self::assertTrue($container->getDefinition(PlaceholdersCommand::class)->hasTag('console.command'));
+        self::assertEquals([$repository, new Reference(MediaLibrary::class)], $container->getDefinition(OrientationCommand::class)->getArguments());
+        self::assertTrue($container->getDefinition(OrientationCommand::class)->hasTag('console.command'));
 
         foreach (['Img' => Img::class, 'Picture' => Picture::class] as $name => $component) {
             self::assertEquals([new Reference(ResponsiveImages::class)], $container->getDefinition($component)->getArguments());
@@ -179,7 +185,7 @@ final class PhilMediaBundleTest extends TestCase
         self::assertNull($container->getDefinition(MediaExtension::class)->getArgument(3));
         self::assertSame(1, $this->load([['url_ttl' => 1]])->getDefinition(MediaExtension::class)->getArgument(3));
 
-        foreach ([[['url_ttl' => 0], 'Should be greater than or equal to 1'], [['max_pixels' => 0], 'Should be greater than or equal to 1'], [['storage_dir' => ''], 'cannot contain an empty value'], [['secret' => ''], 'cannot contain an empty value'], [['formats' => ['a' => ['width' => 1, 'height' => 1, 'mode' => 'stretch']]], 'The value "stretch" is not allowed'], [['formats' => ['a' => ['width' => 1]]], 'A format is a box, with a width and a height, or a list of transformers.'], [['formats' => ['a' => ['height' => 1]]], 'A format is a box, with a width and a height, or a list of transformers.'], [['formats' => ['a' => ['transformers' => [['width' => 1]]]]], 'The child config "type" under "phil_media.formats.a.transformers.0" must be configured'], [['encoders' => ['webp' => '']], 'cannot contain an empty value'], [['encoders' => ['avif' => '']], 'cannot contain an empty value'], [['processor' => 'imagick'], 'The value "imagick" is not allowed'], [['placeholder' => ['width' => 3]], 'Should be greater than or equal to 4'], [['placeholder' => ['width' => 65]], 'Should be less than or equal to 64'], [['placeholder' => ['quality' => 0]], 'Should be greater than or equal to 1'], [['placeholder' => ['quality' => 101]], 'Should be less than or equal to 100'], [['svg' => ['precision' => -1]], 'Should be greater than or equal to 0'], [['svg' => ['precision' => 9]], 'Should be less than or equal to 8']] as [$config, $message]) {
+        foreach ([[['url_ttl' => 0], 'Should be greater than or equal to 1'], [['max_pixels' => 0], 'Should be greater than or equal to 1'], [['max_file_bytes' => 0], 'Should be greater than or equal to 1'], [['storage_dir' => ''], 'cannot contain an empty value'], [['secret' => ''], 'cannot contain an empty value'], [['formats' => ['a' => ['width' => 1, 'height' => 1, 'mode' => 'stretch']]], 'The value "stretch" is not allowed'], [['formats' => ['a' => ['width' => 1]]], 'A format is a box, with a width and a height, or a list of transformers.'], [['formats' => ['a' => ['height' => 1]]], 'A format is a box, with a width and a height, or a list of transformers.'], [['formats' => ['a' => ['transformers' => [['width' => 1]]]]], 'The child config "type" under "phil_media.formats.a.transformers.0" must be configured'], [['encoders' => ['webp' => '']], 'cannot contain an empty value'], [['encoders' => ['avif' => '']], 'cannot contain an empty value'], [['processor' => 'imagick'], 'The value "imagick" is not allowed'], [['placeholder' => ['width' => 3]], 'Should be greater than or equal to 4'], [['placeholder' => ['width' => 65]], 'Should be less than or equal to 64'], [['placeholder' => ['quality' => 0]], 'Should be greater than or equal to 1'], [['placeholder' => ['quality' => 101]], 'Should be less than or equal to 100'], [['svg' => ['precision' => -1]], 'Should be greater than or equal to 0'], [['svg' => ['precision' => 9]], 'Should be less than or equal to 8']] as [$config, $message]) {
             try {
                 $this->load([$config]);
                 self::fail($message);

@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=b18ce72c59e055853933f694a13a74cb39ac72de4af3900dcc107b7e43faa099 -->
+<!-- phil-dev source-sha256=c849492ed7c4f3f3be782ee53e0f00dd98404452d16956478b25d4a6d4a4f743 -->
 # Formats et URL
 
 ## Formats
@@ -107,6 +107,20 @@ ensuite ; le résultat est enregistré à la qualité du format, sans métadonn�
 JPEG, PNG, GIF, WebP ou AVIF qui respecte `max_pixels`, elle-même et chaque canevas que dessine son format, atteint libvips, pour qu'aucun de ses autres lecteurs ne lise un
 téléversement ; chaque outil tourne sans shell, avec `VIPS_BLOCK_UNTRUSTED`, une minute au plus. Avec `processor: vips`
 et aucun `vips` trouvé, le traitement échoue à sa première utilisation avec `InvalidMedia`.
+
+## Orientation
+
+Un téléphone garde une photo telle que son capteur l'a lue et note comment il était tenu. Un rendu est l'image droite :
+son format, son recadrage et le point focal se comptent tous sur cette image, jamais sur les pixels tels que le fichier
+les garde.
+
+| Type | Où l'orientation est lue |
+|---|---|
+| JPEG, PNG, WebP | l'étiquette `Orientation` de son EXIF, de 1 à 8 ; toute autre valeur vaut une image droite |
+| AVIF | les propriétés `irot` et `imir` de son image principale ; l'orientation de son EXIF n'est pas appliquée, comme le format le demande |
+
+Les photos gardées par une version antérieure à 0.8.0 sont corrigées par une commande : voyez [Les photos gardées
+couchées](library.md#les-photos-gardées-couchées).
 
 ## Métadonnées des rendus
 
