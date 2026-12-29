@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=2e5d6233c10fa7f380816004dae61fc8049c3b25164ac9c9378019d4ad05b360 -->
+<!-- phil-dev source-sha256=cc23578e3117919f4df59b77e8449640d18de99b710a87f97ff9767d9de03e93 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,15 @@
 Tous les changements notables de `phil/media-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.8.1-alpha - 2026-12-29
+
+### Corrigé
+
+- Les réponses de l'explorateur qui sont, selon `Accept`, en JSON ou en page, ou en JSON ou par une redirection, portent
+  `Vary: Accept`, pour qu'un cache garde les deux formes à part.
+- Le sélecteur affiche un message quand sa liste ne peut pas être lue. Il montrait la page d'erreur, ou la page de
+  connexion d'une session terminée, comme si c'était la liste, et rien du tout quand le réseau échouait.
 
 ## 0.8.0-alpha - 2026-12-26
 
