@@ -16,6 +16,7 @@ use Phil\MediaBundle\Application\Xmp\PublicOriginal;
 use Phil\MediaBundle\Application\Xmp\SourceTypeXmp;
 use Phil\MediaBundle\Domain\Exception\InvalidMedia;
 use Phil\MediaBundle\Domain\Exception\MediaInUse;
+use Phil\MediaBundle\Domain\Media\DeclaredField;
 use Phil\MediaBundle\Domain\Media\Orientation;
 use Phil\MediaBundle\Domain\Model\Media;
 use Phil\MediaBundle\Domain\Model\MediaCollection;
@@ -103,8 +104,13 @@ final readonly class MediaLibrary
 
     /**
      * Gives the medium a new file. The renderings of the previous version are deleted: its URLs answer `404`.
+     *
+     * @return list<DeclaredField> what was declared of the previous file and still stands: to be shown to the person who
+     *                             replaces it, and read again
+     *
+     * @phpstan-impure
      */
-    public function replace(Media $media, string $path, string $filename): void
+    public function replace(Media $media, string $path, string $filename): array
     {
         $previous = $media->version();
         [$file, $contents] = $this->read($path, $filename);
@@ -113,6 +119,8 @@ final readonly class MediaLibrary
         $this->media->save($media, $version);
         $this->storage->deletePrefix(\sprintf('formats/%s/%d/', $media->id, $previous));
         $this->placeholder($media);
+
+        return $media->declared();
     }
 
     /**
@@ -456,16 +464,36 @@ final readonly class MediaLibrary
         $imageFormat = $this->renderingFormat($media, $format, $type, $width);
         [$x, $y] = $media->focalPoint();
         [$packet, $variant] = $this->marking($media);
-        $key = \sprintf('formats/%s/%d/%s-%s%s%s.%s', $media->id, $media->version(), $format, $this->renderedKey([$x, $y]), null === $width ? '' : '@'.$width, $variant, $type);
+        $folder = \sprintf('formats/%s/%d/%s-%s', $media->id, $media->version(), $format, $this->renderedKey([$x, $y]));
+        $end = \sprintf('%s%s.%s', null === $width ? '' : '@'.$width, $variant, $type);
+        $key = $folder.'-'.$imageFormat->fingerprint().$end;
         $rendered = $this->storage->read($key);
 
         if (null === $rendered) {
+            // Before 0.9, the key did not tell a format from what it was before it was configured otherwise.
+            $this->storage->deletePrefix($folder.$end);
             $rendered = $this->images->render($this->original($media), $imageFormat, [$x, $y], $type);
             $rendered = null === $packet ? $rendered : SourceTypeXmp::embed($rendered, $type, $packet);
             $this->storage->write($key, $rendered);
         }
 
         return $rendered;
+    }
+
+    /**
+     * What the address of a rendering changes with, beside the version: its format as it is configured and, when the
+     * medium is given, its focal point. `null` for a format or a width that is not declared, whose address answers `404`.
+     */
+    public function addressMark(string $format, ?int $width = null, ?Media $media = null): ?string
+    {
+        try {
+            $imageFormat = $this->format($format);
+            $imageFormat = null === $width ? $imageFormat : $imageFormat->atWidth($width);
+        } catch (InvalidMedia) {
+            return null;
+        }
+
+        return substr(hash('xxh3', $imageFormat->fingerprint().($media instanceof Media ? '-'.$this->renderedKey($media->focalPoint()) : '')), 0, 8);
     }
 
     /**

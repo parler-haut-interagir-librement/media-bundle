@@ -44,6 +44,18 @@ previous file is kept, recorded as a `MediaVersion`; `MediaRepository::versions(
 URLs carry the version, so the old file's URLs stop answering and browsers fetch the new one; the formats rendered
 from the old file are deleted.
 
+The title, the alternative text, the credit, the license and the AI disclosure stay as they were declared of the
+previous file, and may be false of the new one. `replace()` returns those that hold something, as
+`list<DeclaredField>`: show them to the person who replaces the file, to be read again.
+
+```php
+if ([] !== $kept = $library->replace($media, $path, 'Été 2026, recadrée.png')) {
+    $this->addFlash('warning', 'Read again: '.implode(', ', array_column($kept, 'value')));
+}
+```
+
+`Media::declared()` gives the same list at any time.
+
 ## Describing and licensing
 
 ```php
@@ -223,9 +235,10 @@ bin/console phil:media:purge --limit=50   # at most 50 deleted media retried in 
   for. The other files of the folder, `original-stripped` among them, stay. It needs a storage that names its files
   (`ListingMediaStorage`), as both adapters of the bundle do; another storage erases none, and says so in the log.
 
-Run again, it finds nothing left. The command answers `1` while a deletion is left for the next purge. With Symfony
-Scheduler and Messenger installed, the bundle adds the schedule `phil_media`, which sends `PurgeMedia` once a day at
-03:30 UTC; a worker consumes it:
+Run again, it finds nothing left. The command answers `1` while a deletion is left, tried in this run or not, and tells
+how many and when the oldest was asked. One asked less than an hour ago and never tried is under way, and is not
+counted. With Symfony Scheduler and Messenger installed, the bundle adds the schedule `phil_media`, which sends
+`PurgeMedia` once a day at 03:30 UTC; a worker consumes it:
 
 ```sh
 bin/console messenger:consume scheduler_phil_media

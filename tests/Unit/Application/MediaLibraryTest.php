@@ -16,6 +16,8 @@ use Phil\MediaBundle\Application\NoMediaReferences;
 use Phil\MediaBundle\Application\Xmp\ImageOrientation;
 use Phil\MediaBundle\Domain\Exception\InvalidMedia;
 use Phil\MediaBundle\Domain\Exception\MediaInUse;
+use Phil\MediaBundle\Domain\Media\AiDisclosure;
+use Phil\MediaBundle\Domain\Media\DeclaredField;
 use Phil\MediaBundle\Domain\Media\Orientation;
 use Phil\MediaBundle\Domain\Model\Media;
 use Phil\MediaBundle\Domain\Model\MediaCollection;
@@ -100,20 +102,25 @@ final class MediaLibraryTest extends TestCase
 
         $thumb = $this->library->rendered($stored, 'thumb', 'webp');
         self::assertSame('WEBP', substr($thumb, 8, 4));
-        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-50-50.webp');
-        file_put_contents($this->directory.'/formats/'.$media->id.'/1/thumb-50-50.webp', 'kept');
+        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-50-50-'.$this->library->format('thumb')->fingerprint().'.webp');
+        file_put_contents($this->directory.'/formats/'.$media->id.'/1/thumb-50-50-'.$this->library->format('thumb')->fingerprint().'.webp', 'kept');
         self::assertSame('kept', $this->library->rendered($stored, 'thumb', 'webp'));
         $stored->focus(0.0, 0.25);
         self::assertSame("\x89PNG", substr($this->library->rendered($stored, 'thumb', 'png'), 0, 4));
-        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-0-25.png');
+        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-0-25-'.$this->library->format('thumb')->fingerprint().'.png');
 
-        $this->library->replace($stored, Images::file(Images::png(40, 20)), 'fête-2.png');
+        self::assertSame([], $this->library->replace($stored, Images::file(Images::png(40, 20)), 'fête-2.png'));
         self::assertDirectoryDoesNotExist($this->directory.'/formats/'.$media->id.'/1');
         $this->entityManager->clear();
         $replaced = $this->repository->get($media->id);
         self::assertNotNull($replaced);
         self::assertSame([2, 40, Images::png(40, 20)], [$replaced->version(), $replaced->file()->width, $this->library->original($replaced)]);
         self::assertSame([1], array_map(static fn (MediaVersion $version): int => $version->number, $this->repository->versions($replaced)));
+
+        $replaced->describe('La fête', 'Des lanternes', 'Ada');
+        $replaced->license('CC-BY-4.0', AiDisclosure::Assisted);
+        self::assertSame(DeclaredField::cases(), $this->library->replace($replaced, Images::file(Images::png(40, 20)), 'fête-3.png'));
+        self::assertSame(['La fête', 'Des lanternes', 'Ada', 'CC-BY-4.0', AiDisclosure::Assisted], [$replaced->title(), $replaced->alt(), $replaced->credit(), $replaced->licenseId(), $replaced->aiDisclosure()]);
 
         $this->library->delete($replaced);
         $this->entityManager->clear();
@@ -228,7 +235,7 @@ final class MediaLibraryTest extends TestCase
         $this->library->delete($first);
 
         self::assertSame(Images::png(40, 20), $this->library->original($second));
-        self::assertFileExists($this->directory.'/formats/'.$second->id.'/1/thumb-50-50.png');
+        self::assertFileExists($this->directory.'/formats/'.$second->id.'/1/thumb-50-50-'.$this->library->format('thumb')->fingerprint().'.png');
         self::assertDirectoryExists($this->directory.'/originals');
         self::assertDirectoryExists($this->directory.'/formats');
     }
@@ -286,11 +293,11 @@ final class MediaLibraryTest extends TestCase
         $media = $library->upload(Images::file(Images::png(400, 200)), 'a.png');
 
         self::assertSame([150, 50], \array_slice((array) getimagesizefromstring($library->rendered($media, 'wide', 'png', 150)), 0, 2));
-        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/wide-50-50@150.png');
+        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/wide-50-50-'.$library->format('wide')->atWidth(150)->fingerprint().'@150.png');
         self::assertSame([300, 100], \array_slice((array) getimagesizefromstring($library->rendered($media, 'wide', 'png', 600)), 0, 2));
         self::assertSame([400, 200], \array_slice((array) getimagesizefromstring($library->rendered($media, 'original', 'png')), 0, 2));
         self::assertSame('WEBP', substr($library->rendered($media, 'original', 'webp'), 8, 4));
-        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/original-50-50.webp');
+        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/original-50-50-'.$library->format('original')->fingerprint().'.webp');
         self::assertSame([100, 50], \array_slice((array) getimagesizefromstring($library->rendered($media, 'original', 'png', 100)), 0, 2));
         self::assertSame(['original', 70], [$library->format('original')->name, $library->format('original')->quality]);
         self::assertSame([80, []], [$this->library->format('original')->quality, $this->library->format('original')->widths]);
@@ -315,15 +322,15 @@ final class MediaLibraryTest extends TestCase
         $media->focus(0.874, 0.125);
         $this->library->rendered($media, 'thumb', 'png');
 
-        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-13-87.png');
-        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-87-13.png');
+        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-13-87-'.$this->library->format('thumb')->fingerprint().'.png');
+        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-87-13-'.$this->library->format('thumb')->fingerprint().'.png');
     }
 
     public function testMovingTheFocalPointDeletesTheRenderingsAroundTheOldOne(): void
     {
         $media = $this->library->upload(Images::file(Images::png(40, 20)), 'a.png');
         $this->library->rendered($media, 'thumb', 'png');
-        $kept = $this->directory.'/formats/'.$media->id.'/1/thumb-50-50.png';
+        $kept = $this->directory.'/formats/'.$media->id.'/1/thumb-50-50-'.$this->library->format('thumb')->fingerprint().'.png';
 
         $this->library->focus($media, 0.501, 0.499);
         self::assertFileExists($kept);
@@ -336,12 +343,12 @@ final class MediaLibraryTest extends TestCase
         $stored = $this->repository->get($media->id);
         self::assertNotNull($stored);
         $this->library->rendered($stored, 'thumb', 'png');
-        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-20-30.png');
+        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-20-30-'.$this->library->format('thumb')->fingerprint().'.png');
 
         $this->library->focus($stored, 0.204, 0.296);
         $this->entityManager->clear();
         self::assertSame([0.204, 0.296], $this->repository->get($media->id)?->focalPoint());
-        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-20-30.png');
+        self::assertFileExists($this->directory.'/formats/'.$media->id.'/1/thumb-20-30-'.$this->library->format('thumb')->fingerprint().'.png');
     }
 
     public function testACollectionIsListedNewestFirstAPageAtATime(): void
